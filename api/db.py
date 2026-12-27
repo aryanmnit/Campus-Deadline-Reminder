@@ -4,8 +4,10 @@ The DSN is the same one Alembic uses; psycopg3 serves both the sync migration
 path and the async application path.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
+from typing import Any, cast
 
+from sqlalchemy import CursorResult, Executable
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -30,6 +32,20 @@ def create_engine(database_url: str, *, echo: bool = False) -> AsyncEngine:
 
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+
+
+async def execute_rowcount(
+    session: AsyncSession,
+    statement: Executable,
+    params: Mapping[str, Any] | None = None,
+) -> int:
+    """Execute a DML statement and return the number of rows it affected.
+
+    ``rowcount`` lives on ``CursorResult``, which ``AsyncSession.execute`` is not
+    typed to return; this keeps the cast in one place instead of at every call.
+    """
+    result = await session.execute(statement, params)
+    return cast(CursorResult[Any], result).rowcount or 0
 
 
 async def session_scope(

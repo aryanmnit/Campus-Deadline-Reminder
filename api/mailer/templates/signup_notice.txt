@@ -1,0 +1,10 @@
+Hello {{ name }},
+
+Someone just tried to create a campus deadline reminder account with this
+address. One already exists, so nothing has changed and no new account was made.
+
+Sign in instead:
+{{ login_url }}
+
+If that was you, sign in above. If it was not, you can ignore this message -
+your password has not been changed and no one gained access.

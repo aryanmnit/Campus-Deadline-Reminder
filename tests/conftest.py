@@ -12,11 +12,21 @@ import sys
 from collections.abc import AsyncIterator, Iterator
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from hypothesis import HealthCheck, settings
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+)
 
+from api.config import Settings
 from api.db import create_engine, create_session_factory
+from api.mailer.fake import FakeMailer
+from api.main import create_app
 
 # psycopg's async mode cannot drive Windows' default ProactorEventLoop. CI and
 # the containers run Linux, so this only affects local development runs.
@@ -32,7 +42,12 @@ settings.register_profile(
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
-settings.register_profile("fast", max_examples=25, deadline=None)
+settings.register_profile(
+    "fast",
+    max_examples=25,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "project"))
 
 
@@ -140,6 +155,80 @@ async def truncated_db(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
 @pytest.fixture(scope="session")
 def anyio_backend() -> str:
     return "asyncio"
+
+
+# --- Application fixtures ----------------------------------------------
+
+TRUNCATE_ALL = text(
+    "TRUNCATE delivery_logs, reminders, verification_tokens, "
+    "rate_limit_events, deadlines, users RESTART IDENTITY CASCADE"
+)
+
+
+@pytest.fixture
+def test_settings(database_url: str) -> Settings:
+    """Settings for tests: cost 4 bcrypt, fake mailer, no Secure cookie."""
+    return Settings(
+        database_url=database_url,
+        jwt_secret="test-jwt-secret-" + "x" * 24,
+        unsubscribe_secret="test-unsub-secret-" + "y" * 24,
+        bcrypt_cost=4,
+        cookie_secure=False,
+        mailer_backend="fake",
+        app_base_url="http://testserver",
+        session_ttl_seconds=3600,
+    )
+
+
+@pytest.fixture
+def mailer() -> FakeMailer:
+    return FakeMailer(failure_rate=0.0)
+
+
+@pytest.fixture
+async def app(
+    engine: AsyncEngine, test_settings: Settings, mailer: FakeMailer
+) -> AsyncIterator[FastAPI]:
+    """An app wired to the test engine, with every table truncated around it.
+
+    The lifespan is bypassed and state is set directly, so no ASGI lifespan
+    helper package is needed.
+    """
+    factory = create_session_factory(engine)
+    async with factory() as session:
+        await session.execute(TRUNCATE_ALL)
+        await session.commit()
+
+    instance = create_app(settings=test_settings, mailer=mailer)
+    instance.state.engine = engine
+    instance.state.session_factory = factory
+    try:
+        yield instance
+    finally:
+        async with factory() as session:
+            await session.execute(TRUNCATE_ALL)
+            await session.commit()
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as http:
+        yield http
+
+
+@pytest.fixture
+async def committing_session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """A session whose writes are visible to the API client's own sessions."""
+    factory = create_session_factory(engine)
+    async with factory() as session:
+        yield session
+
+
+@pytest.fixture
+def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    """The raw factory, for code that commits outside a request transaction."""
+    return create_session_factory(engine)
 
 
 def pytest_collection_modifyitems(

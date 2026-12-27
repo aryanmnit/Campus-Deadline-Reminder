@@ -1,0 +1,13 @@
+Hello {{ name }},
+
+Confirm this address to start receiving campus deadline reminders for
+{{ branch }}, year {{ study_year }}.
+
+Confirm your email:
+{{ verification_url }}
+
+This link expires on {{ expires_at_ist }} IST. If it has lapsed, request a new
+one from the sign-in page.
+
+If you did not sign up, ignore this message - no reminders are sent to an
+unconfirmed address.

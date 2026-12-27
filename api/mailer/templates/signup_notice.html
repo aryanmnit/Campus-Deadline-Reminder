@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Someone tried to sign up with your address{% endblock %}
+{% block heading %}Your account already exists{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;">Hello {{ name }},</p>
+<p style="margin:0 0 16px;">
+  Someone just tried to create a campus deadline reminder account with this
+  address. One already exists, so nothing has changed and no new account was made.
+</p>
+<p style="margin:0 0 24px;">
+  <a href="{{ login_url }}"
+     style="display:inline-block;padding:12px 20px;background:#1a56db;color:#ffffff;text-decoration:none;border-radius:6px;">
+    Sign in instead
+  </a>
+</p>
+<p style="margin:0;font-size:13px;color:#555;">
+  If that was you, sign in above. If it was not, you can ignore this message -
+  your password has not been changed and no one gained access.
+</p>
+{% endblock %}

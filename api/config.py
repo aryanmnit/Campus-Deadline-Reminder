@@ -1,0 +1,144 @@
+"""Application configuration.
+
+Every secret and tunable is read from the environment. Nothing here has a
+credential baked in, and `.env.example` lists each variable with an empty value.
+
+Empty strings are treated as "unset" so that a committed `.env` skeleton with
+blank values falls back to the documented defaults rather than failing to parse.
+"""
+
+from functools import lru_cache
+from typing import Any, Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ConfigError(RuntimeError):
+    """Raised when configuration is internally inconsistent."""
+
+
+#: Fields whose documented default applies when the environment supplies "".
+_BLANK_DEFAULTS = (
+    "session_ttl_seconds",
+    "bcrypt_cost",
+    "cookie_secure",
+    "claim_batch_size",
+    "poll_interval_seconds",
+    "lease_seconds",
+    "mailer_timeout_seconds",
+    "mailer_backend",
+    "fake_mailer_failure_rate",
+    "app_base_url",
+    "mail_from_name",
+)
+
+
+class Settings(BaseSettings):
+    """Settings read from the process environment and an optional `.env` file."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- Database -------------------------------------------------------
+    database_url: str = ""
+
+    # --- Security -------------------------------------------------------
+    jwt_secret: str = ""
+    unsubscribe_secret: str = ""
+    #: Drives both the JWT `exp` and the cookie `Max-Age`, so they cannot drift.
+    session_ttl_seconds: int = Field(default=604_800, ge=60)
+    bcrypt_cost: int = Field(default=12, ge=4, le=16)
+    #: Set false only for plain-HTTP local development.
+    cookie_secure: bool = True
+
+    # --- Signup policy --------------------------------------------------
+    #: Comma-separated in the environment; empty means any valid address.
+    allowed_email_domains: tuple[str, ...] = ()
+
+    # --- Worker tunables ------------------------------------------------
+    claim_batch_size: int = Field(default=10, ge=1)
+    poll_interval_seconds: float = Field(default=5.0, gt=0)
+    lease_seconds: int = Field(default=300, ge=1)
+    mailer_timeout_seconds: float = Field(default=10.0, gt=0)
+
+    # --- Mail -----------------------------------------------------------
+    mailer_backend: Literal["brevo", "fake"] = "fake"
+    brevo_api_key: str = ""
+    mail_from_email: str = ""
+    mail_from_name: str = "Campus Deadlines"
+    fake_mailer_failure_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+
+    # --- Links ----------------------------------------------------------
+    #: Public origin used to build verification and unsubscribe links.
+    app_base_url: str = "http://localhost:8080"
+
+    @field_validator(*_BLANK_DEFAULTS, mode="before")
+    @classmethod
+    def _blank_means_default(cls, value: Any, info: Any) -> Any:
+        """Treat an empty environment variable as absent."""
+        if isinstance(value, str) and not value.strip():
+            return cls.model_fields[info.field_name].default
+        return value
+
+    @field_validator("allowed_email_domains", mode="before")
+    @classmethod
+    def _split_domains(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return tuple(part.strip().lower() for part in value.split(",") if part.strip())
+        return value
+
+    @property
+    def lease_is_safe(self) -> bool:
+        """A lease shorter than three mailer timeouts can expire mid-send."""
+        return self.lease_seconds >= 3 * self.mailer_timeout_seconds
+
+
+def validate_worker_config(settings: Settings) -> None:
+    """Fail fast on configuration that manufactures duplicate deliveries.
+
+    A lease that expires while a send is still in flight lets a second worker
+    claim the same reminder, which is exactly the duplicate this design works to
+    avoid. Three times the mailer timeout leaves room for the retry inside a
+    single attempt plus commit.
+    """
+    if not settings.lease_is_safe:
+        raise ConfigError(
+            f"LEASE_SECONDS ({settings.lease_seconds}) must be at least 3x "
+            f"MAILER_TIMEOUT_SECONDS ({settings.mailer_timeout_seconds}); "
+            f"a lease shorter than a send can expire mid-flight and duplicate delivery. "
+            f"Raise LEASE_SECONDS to {int(3 * settings.mailer_timeout_seconds)} or more."
+        )
+
+
+def validate_runtime_config(settings: Settings) -> None:
+    """Fail fast on missing secrets. Applies to the API and the worker alike."""
+    missing = [
+        name
+        for name, value in (
+            ("DATABASE_URL", settings.database_url),
+            ("JWT_SECRET", settings.jwt_secret),
+            ("UNSUBSCRIBE_SECRET", settings.unsubscribe_secret),
+        )
+        if not value.strip()
+    ]
+    if missing:
+        raise ConfigError(
+            f"Missing required environment variables: {', '.join(missing)}. "
+            "Copy .env.example to .env and fill them in."
+        )
+    if settings.mailer_backend == "brevo" and not settings.brevo_api_key.strip():
+        raise ConfigError(
+            "MAILER_BACKEND=brevo requires BREVO_API_KEY. Set it, or use "
+            "MAILER_BACKEND=fake for local development and tests."
+        )
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Process-wide settings singleton."""
+    return Settings()
