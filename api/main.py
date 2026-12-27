@@ -33,7 +33,10 @@ def build_mailer(settings: Settings) -> Mailer:
             from_name=settings.mail_from_name,
             timeout_seconds=settings.mailer_timeout_seconds,
         )
-    return FakeMailer(failure_rate=settings.fake_mailer_failure_rate)
+    return FakeMailer(
+        failure_rate=settings.fake_mailer_failure_rate,
+        delay_seconds=settings.fake_mailer_delay_seconds,
+    )
 
 
 @asynccontextmanager

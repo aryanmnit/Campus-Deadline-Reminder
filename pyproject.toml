@@ -59,4 +59,6 @@ filterwarnings = ["error"]
 testpaths = ["tests"]
 markers = [
     "integration: requires a live PostgreSQL instance",
+    "slow: multi-second reliability test (concurrency, crash recovery, leases)",
 ]
+

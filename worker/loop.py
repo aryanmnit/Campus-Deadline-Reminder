@@ -11,8 +11,10 @@ a lease expiring mid-send is how duplicate deliveries are manufactured.
 import asyncio
 import contextlib
 import logging
+import os
 import signal
 import sys
+import time
 from types import FrameType
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -29,6 +31,12 @@ logger = logging.getLogger("worker")
 
 #: Prune rate-limit events every N idle polls rather than every pass.
 PRUNE_EVERY_N_POLLS = 120
+
+#: Safety valve, read from the environment and unset in normal operation. The
+#: crash-recovery test spawns a real worker and kills it; if the test process is
+#: itself interrupted first, that child would otherwise keep polling the test
+#: database forever and quietly consume other tests' reminders.
+MAX_RUNTIME_ENV = "WORKER_EXIT_AFTER_SECONDS"
 
 
 class Worker:
@@ -50,6 +58,13 @@ class Worker:
     def request_stop(self) -> None:
         """Finish the reminder in hand, then exit."""
         self._stopping = True
+
+    @staticmethod
+    def _runtime_deadline() -> float | None:
+        raw = os.environ.get(MAX_RUNTIME_ENV, "").strip()
+        if not raw:
+            return None
+        return time.monotonic() + float(raw)
 
     async def claim_and_process_once(self) -> list[Outcome]:
         """One cycle: claim a batch, then process each reminder in its own
@@ -102,7 +117,11 @@ class Worker:
             self._settings.lease_seconds,
             self._settings.mailer_timeout_seconds,
         )
+        deadline = self._runtime_deadline()
         while not self._stopping:
+            if deadline is not None and time.monotonic() > deadline:
+                logger.info("%s elapsed; exiting", MAX_RUNTIME_ENV)
+                break
             try:
                 outcomes = await self.claim_and_process_once()
             except Exception:

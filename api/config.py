@@ -29,6 +29,7 @@ _BLANK_DEFAULTS = (
     "mailer_timeout_seconds",
     "mailer_backend",
     "fake_mailer_failure_rate",
+    "fake_mailer_delay_seconds",
     "app_base_url",
     "mail_from_name",
 )
@@ -74,6 +75,9 @@ class Settings(BaseSettings):
     mail_from_email: str = ""
     mail_from_name: str = "Campus Deadlines"
     fake_mailer_failure_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    #: Artificial per-send delay for the fake mailer. Used by the crash-recovery
+    #: and lease-safety tests to hold a send open; always 0 in normal operation.
+    fake_mailer_delay_seconds: float = Field(default=0.0, ge=0.0)
 
     # --- Links ----------------------------------------------------------
     #: Public origin used to build verification and unsubscribe links.
