@@ -78,10 +78,9 @@ services:
       replicas: 3
     restart: unless-stopped
 
-  # Behind a profile until phase 5 builds infra/Dockerfile.web; task 5.11
-  # removes the profile so `up` brings the whole single-origin stack online.
+  # The single public entry point: serves the built bundle and proxies /api/*
+  # to the api service, so the browser only ever sees one origin.
   web:
-    profiles: ["web"]
     build:
       context: ..
       dockerfile: infra/Dockerfile.web
