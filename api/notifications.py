@@ -64,6 +64,57 @@ async def send_verification_email(
     )
 
 
+def describe_audience(branch: str | None, study_year: int | None) -> str:
+    """Render a cohort as text, e.g. "CSE, year 3" or "All branches, year 3"."""
+    branch_text = branch if branch else "All branches"
+    year_text = f"year {study_year}" if study_year is not None else "all years"
+    return f"{branch_text}, {year_text}"
+
+
+def when_phrase(days_before: int) -> str:
+    if days_before == 1:
+        return "tomorrow"
+    return f"in {days_before} days"
+
+
+async def send_reminder_email(
+    mailer: Mailer,
+    *,
+    to: str,
+    name: str,
+    title: str,
+    description: str,
+    due_at: datetime,
+    days_before: int,
+    audience: str,
+    unsubscribe_token: str,
+    base_url: str,
+) -> None:
+    """Send one deadline reminder.
+
+    Every reminder carries an unsubscribe link, because it is read in an inbox
+    where the student has no session.
+    """
+    phrase = when_phrase(days_before)
+    html, text = render(
+        "reminder",
+        name=name,
+        title=title,
+        description=description,
+        due_at_ist=format_ist(due_at),
+        days_before=days_before,
+        audience=audience,
+        when_phrase=phrase,
+        unsubscribe_url=f"{base_url.rstrip('/')}/unsubscribe/{unsubscribe_token}",
+    )
+    await mailer.send(
+        to=to,
+        subject=f"Reminder: {title} is due {phrase}",
+        html=html,
+        text=text,
+    )
+
+
 async def send_signup_notice_email(mailer: Mailer, *, to: str, name: str, base_url: str) -> None:
     """Sent when someone tries to sign up with an address that already exists.
 

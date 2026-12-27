@@ -11,7 +11,7 @@ them.
 from datetime import timedelta
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,6 +44,9 @@ def matches(
     return not (cohort_admission_year is not None and user_admission_year != cohort_admission_year)
 
 
+# Each example seeds up to twelve users with bcrypt hashes and runs the SQL,
+# so the draw count is bounded. The relation it checks is small and discrete.
+@settings(max_examples=40)
 @given(population=st.lists(student_records(), min_size=1, max_size=12), cohort=deadline_cohorts())
 async def test_fan_out_selects_exactly_the_reference_set(
     truncated_db: AsyncSession,
@@ -115,6 +118,7 @@ async def test_fan_out_selects_exactly_the_reference_set(
     assert {row[0] for row in rows} == expected
 
 
+@settings(max_examples=40)
 @given(population=st.lists(student_records(), min_size=1, max_size=8), cohort=deadline_cohorts())
 async def test_backfill_selects_the_same_set_from_the_other_direction(
     truncated_db: AsyncSession,

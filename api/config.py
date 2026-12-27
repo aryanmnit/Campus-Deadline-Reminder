@@ -8,10 +8,10 @@ blank values falls back to the documented defaults rather than failing to parse.
 """
 
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class ConfigError(RuntimeError):
@@ -58,7 +58,9 @@ class Settings(BaseSettings):
 
     # --- Signup policy --------------------------------------------------
     #: Comma-separated in the environment; empty means any valid address.
-    allowed_email_domains: tuple[str, ...] = ()
+    #: NoDecode stops pydantic-settings JSON-decoding the raw value, which would
+    #: reject both "" and "a,b" before the validator below ever sees them.
+    allowed_email_domains: Annotated[tuple[str, ...], NoDecode] = ()
 
     # --- Worker tunables ------------------------------------------------
     claim_batch_size: int = Field(default=10, ge=1)

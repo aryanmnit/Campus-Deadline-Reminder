@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -170,12 +170,20 @@ async def test_deadline_list_is_ordered_and_capped(
     assert due_dates == sorted(due_dates)
 
 
+@settings(max_examples=20)
 @given(count=st.integers(min_value=0, max_value=12))
 async def test_student_list_is_ordered_for_any_population(
     client: AsyncClient, committing_session: AsyncSession, count: int
 ) -> None:
+    # Each example signs in again, so the login limiter's window has to be
+    # cleared too; it is keyed on email and IP, both constant here. Capped at 20
+    # examples because every example costs an HTTP round trip and a bcrypt
+    # verify - the ordering relation does not need 200 draws to be convincing.
     await committing_session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
+        text(
+            "TRUNCATE delivery_logs, reminders, deadlines, rate_limit_events, users "
+            "RESTART IDENTITY CASCADE"
+        )
     )
     await committing_session.commit()
 

@@ -28,10 +28,12 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
-    command: ["uv", "run", "alembic", "upgrade", "head"]
+    command: ["alembic", "upgrade", "head"]
     env_file: ../.env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://campus:campus@postgres:5432/campus}
+      # Literal, not interpolated: a developer's host DSN must never leak into
+      # the containers, where the database is always reachable as "postgres".
+      DATABASE_URL: postgresql+psycopg://campus:campus@postgres:5432/campus
     depends_on:
       postgres:
         condition: service_healthy
@@ -41,10 +43,12 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
-    command: ["uv", "run", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     env_file: ../.env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://campus:campus@postgres:5432/campus}
+      # Literal, not interpolated: a developer's host DSN must never leak into
+      # the containers, where the database is always reachable as "postgres".
+      DATABASE_URL: postgresql+psycopg://campus:campus@postgres:5432/campus
     expose:
       - "8000"
     depends_on:
@@ -59,10 +63,12 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
-    command: ["uv", "run", "python", "-m", "worker.loop"]
+    command: ["python", "-m", "worker.loop"]
     env_file: ../.env
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://campus:campus@postgres:5432/campus}
+      # Literal, not interpolated: a developer's host DSN must never leak into
+      # the containers, where the database is always reachable as "postgres".
+      DATABASE_URL: postgresql+psycopg://campus:campus@postgres:5432/campus
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,3 +93,5 @@ services:
 
 volumes:
   postgres_data:
+
+

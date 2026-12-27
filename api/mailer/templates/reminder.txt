@@ -1,0 +1,20 @@
+Hello {{ name }},
+
+{{ title }} is due {{ when_phrase }}.
+
+Due:  {{ due_at_ist }} IST
+For:  {{ audience }}
+{% if description %}
+
+{{ description }}
+{% endif %}
+
+This is your {{ days_before }}-day reminder. You will get
+{% if days_before == 7 %}one more, the day before the deadline.{% else %}no further reminders for this deadline.{% endif %}
+
+--
+You are receiving this because you signed up for campus deadline reminders
+for {{ audience }}.
+
+Unsubscribe from all reminders:
+{{ unsubscribe_url }}

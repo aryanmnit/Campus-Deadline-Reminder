@@ -99,3 +99,28 @@ def test_blank_environment_values_fall_back_to_defaults() -> None:
 )
 def test_allowed_email_domains_parses_a_comma_list(raw: str, expected: tuple[str, ...]) -> None:
     assert _settings(allowed_email_domains=raw).allowed_email_domains == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", ()),
+        ("college.edu", ("college.edu",)),
+        ("College.EDU, example.ac.in ", ("college.edu", "example.ac.in")),
+    ],
+)
+def test_allowed_email_domains_parses_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, raw: str, expected: tuple[str, ...]
+) -> None:
+    """Regression: pydantic-settings JSON-decodes complex types from the
+    environment, which rejected both "" and "a,b" before NoDecode was applied.
+
+    Passing the value through the constructor does not exercise that path, so
+    this test goes through the environment specifically.
+    """
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost:5432/d")
+    monkeypatch.setenv("JWT_SECRET", "x" * 32)
+    monkeypatch.setenv("UNSUBSCRIBE_SECRET", "y" * 32)
+    monkeypatch.setenv("ALLOWED_EMAIL_DOMAINS", raw)
+
+    assert Settings().allowed_email_domains == expected

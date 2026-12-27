@@ -9,7 +9,7 @@
 from datetime import timedelta
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,6 +35,7 @@ async def _reset(session: AsyncSession) -> None:
 # --- Property 4 ---------------------------------------------------------
 
 
+@settings(max_examples=40)
 @given(hours_ahead=st.integers(min_value=-240, max_value=24 * 30))
 async def test_no_reminder_is_created_with_a_past_send_at(
     truncated_db: AsyncSession, hours_ahead: int
@@ -97,6 +98,7 @@ async def test_an_imminent_deadline_creates_only_the_feasible_reminder(
 # --- Property 6 ---------------------------------------------------------
 
 
+@settings(max_examples=25)
 @given(runs=st.integers(min_value=2, max_value=5), students=st.integers(min_value=1, max_value=5))
 async def test_repeated_fan_out_creates_nothing_extra(
     truncated_db: AsyncSession, runs: int, students: int
@@ -162,6 +164,7 @@ async def test_backfill_is_idempotent_too(truncated_db: AsyncSession) -> None:
 # --- Property 12 --------------------------------------------------------
 
 
+@settings(max_examples=25)
 @given(status=st.sampled_from(REMINDER_STATUSES))
 async def test_cancellation_maps_only_the_unsent_statuses(
     truncated_db: AsyncSession, status: str

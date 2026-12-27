@@ -35,9 +35,7 @@ async def run() -> int:
             failures.append(f"{label}: expected {expected!r}, got {actual!r}")
 
     try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://local"
-        ) as client:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://local") as client:
             print("health")
             check("status", (await client.get("/api/health")).status_code, 200)
 
@@ -54,7 +52,9 @@ async def run() -> int:
                 },
             )
             check("status", signup.status_code, 202)
-            check("verification mail recipients", mailer.recipients(), ["smoke-student@campus.test"])
+            check(
+                "verification mail recipients", mailer.recipients(), ["smoke-student@campus.test"]
+            )
             check(
                 "body carries no user object",
                 set(signup.json()) == {"message"},
@@ -101,9 +101,11 @@ async def run() -> int:
             print("list deadlines")
             listed = await client.get("/api/deadlines")
             check("status", listed.status_code, 200)
-            check("contains the new deadline", any(
-                row["title"] == "Smoke exam form" for row in listed.json()
-            ), True)
+            check(
+                "contains the new deadline",
+                any(row["title"] == "Smoke exam form" for row in listed.json()),
+                True,
+            )
 
             print("student endpoint rejects admin")
             check(

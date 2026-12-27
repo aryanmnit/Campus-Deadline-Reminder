@@ -54,6 +54,52 @@ settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "project"))
 TEST_DATABASE_URL_ENV = "TEST_DATABASE_URL"
 DEFAULT_TEST_DATABASE_URL = "postgresql+psycopg://campus:campus@localhost:5432/campus_test"
 
+#: Application settings that must never leak in from the developer's shell or a
+#: local .env. A test asserting documented defaults has to see a clean slate.
+_APP_ENV_VARS = (
+    "DATABASE_URL",
+    "JWT_SECRET",
+    "UNSUBSCRIBE_SECRET",
+    "SESSION_TTL_SECONDS",
+    "BCRYPT_COST",
+    "COOKIE_SECURE",
+    "ALLOWED_EMAIL_DOMAINS",
+    "CLAIM_BATCH_SIZE",
+    "POLL_INTERVAL_SECONDS",
+    "LEASE_SECONDS",
+    "MAILER_TIMEOUT_SECONDS",
+    "MAILER_BACKEND",
+    "BREVO_API_KEY",
+    "MAIL_FROM_EMAIL",
+    "MAIL_FROM_NAME",
+    "FAKE_MAILER_FAILURE_RATE",
+    "APP_BASE_URL",
+    "ADMIN_EMAIL",
+    "ADMIN_PASSWORD",
+    "ADMIN_NAME",
+)
+
+
+@pytest.fixture(autouse=True)
+def isolated_app_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove ambient application configuration for the duration of each test.
+
+    Two sources leak in otherwise:
+
+    * the shell, e.g. exporting BCRYPT_COST=4 for a local smoke run;
+    * the `.env` file the Docker stack uses, which sets POLL_INTERVAL_SECONDS=2
+      and a DSN naming the in-network `postgres` host.
+
+    Both would silently change what the configuration tests observe, so the
+    dotenv source is switched off and the known variables are cleared.
+    """
+    from api.config import Settings, get_settings
+
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    for name in _APP_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    get_settings.cache_clear()
+
 
 def _test_database_url() -> str:
     url = os.environ.get(TEST_DATABASE_URL_ENV, DEFAULT_TEST_DATABASE_URL).strip()

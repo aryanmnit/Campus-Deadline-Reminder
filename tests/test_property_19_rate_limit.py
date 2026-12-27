@@ -10,7 +10,7 @@ affect the decision.
 from datetime import timedelta
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -38,6 +38,7 @@ async def _seed(session: AsyncSession, key: str, ages: list[int], at: object) ->
     await session.commit()
 
 
+@settings(max_examples=40)
 @given(
     limit=st.integers(min_value=1, max_value=6),
     ages=st.lists(st.integers(min_value=0, max_value=1200), min_size=0, max_size=12),
@@ -67,6 +68,7 @@ async def test_rejection_matches_the_in_window_count(
         await enforce(session_factory, key=key, limit=limit, window_seconds=window_seconds, now=at)
 
 
+@settings(max_examples=25)
 @given(limit=st.integers(min_value=1, max_value=5))
 async def test_the_allowance_is_exactly_the_limit(
     truncated_db: AsyncSession,

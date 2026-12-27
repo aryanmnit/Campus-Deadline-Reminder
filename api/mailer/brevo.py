@@ -9,6 +9,8 @@ new module implementing :class:`~api.mailer.base.Mailer` and a line in
 ``build_mailer``; nothing else changes.
 """
 
+from collections.abc import Callable
+
 import httpx
 
 from api.mailer.base import SendFailed
@@ -35,6 +37,12 @@ class BrevoMailer:
         self._from_email = from_email
         self._from_name = from_name
         self._timeout = timeout_seconds
+        # Overridden in tests with a MockTransport, so no test ever needs a real
+        # API key or network access.
+        self._client_factory: Callable[[], httpx.AsyncClient] = self._default_client
+
+    def _default_client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=self._timeout)
 
     async def send(self, *, to: str, subject: str, html: str, text: str) -> None:
         payload = {
@@ -51,7 +59,7 @@ class BrevoMailer:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with self._client_factory() as client:
                 response = await client.post(BREVO_ENDPOINT, json=payload, headers=headers)
         except httpx.HTTPError as exc:
             # Transport failures are retryable; the worker reschedules them.
