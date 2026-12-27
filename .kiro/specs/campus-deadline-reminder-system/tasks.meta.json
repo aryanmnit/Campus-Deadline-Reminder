@@ -1,0 +1,594 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Create the repository skeleton: `/api`, `/worker`, `/web`, `/infra`, `/migrations`, `/scripts`, `/tests`. Run `uv python pin 3.12` and commit `.python-version`. Initialise the uv project with `requires-python = \"==3.12.*\"` and `pyproject.toml` pinning fastapi, uvicorn[standard], sqlalchemy, alembic, psycopg[binary], pydantic, pydantic-settings, pyjwt, bcrypt, httpx and jinja2 at exact versions, and pytest, pytest-asyncio, hypothesis, ruff and mypy as dev-only. Commit `uv.lock`, a `.gitignore` covering `.env`, `node_modules` and `.hypothesis/`, and a `.env.example` with every variable present and empty.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380632891
+      },
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380676044
+      },
+      {
+        "executionId": "789711e6-0286-4173-a68f-3a0f7cf32858",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380832668
+      },
+      {
+        "executionId": "284bad64-01ec-4f90-9f25-392ca1a6ec25",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798381154425
+      }
+    ],
+    "1.2 Write `api/constants.py` as the single source of the branch tuple, the study-year bounds, the admission-year range, the `DAYS_BEFORE = (7, 1)` constant and the deadline and reminder status literals. Export them in the shape both the Pydantic models and the Alembic CHECK constraints consume, so the API and the database cannot disagree.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380633076
+      }
+    ],
+    "1.3 Implement `api/timeutil.py`: `academic_year_start`, `admission_year_from_study_year`, `study_year_from_admission_year` and `send_at_utc`, all using `zoneinfo(\"Asia/Kolkata\")` with no hard-coded offset anywhere.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380633232
+      }
+    ],
+    "1.4 Build `tests/strategies.py` with the shared Hypothesis strategies (aware UTC datetimes, branches, study years, admission years, password candidates spanning the 72-byte boundary, user populations, deadline cohorts, reminder state tuples) and register the project Hypothesis profile in `conftest.py` with `max_examples=200`. Then write the property test for Property 1: study-year and admission-year conversion round trip, constant within an academic year and incrementing by one across the 1 July IST boundary.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380633357
+      }
+    ],
+    "1.5 Define the SQLAlchemy 2.x declarative models for `users`, `deadlines`, `reminders`, `delivery_logs`, `verification_tokens` and `rate_limit_events`, with `bigint` identity keys and the timestamp columns from the design.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380633497
+      }
+    ],
+    "1.6 Write the initial Alembic migration creating all six tables with every CHECK constraint (branch, role/cohort split, admission-year range, status domains), the unique index on `lower(email)`, the unique reminder identity index, and the three required partial indexes plus the rate-limit and deadline indexes.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380633642
+      }
+    ],
+    "1.7 Write `infra/docker-compose.yml` with a `postgres:16` service and named volume, `infra/Dockerfile.api` on a `python:3.12-slim` base, and an explicit migration step; confirm nothing calls `metadata.create_all` at runtime.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380633780
+      }
+    ],
+    "1.8 Add the pytest fixtures: a session-scoped fixture that starts real PostgreSQL in Docker and applies Alembic migrations, and a function-scoped transactional async session fixture. Assert the test DSN is a Postgres DSN so SQLite can never be substituted.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380633925
+      }
+    ],
+    "1.9 Write the schema-assertion integration test reading `information_schema` and `pg_indexes`: every timestamp column is `timestamptz`, every primary key is `bigint` identity, the four required indexes exist with their partial predicates, `delivery_logs` and `rate_limit_events` have `created_at` and no `updated_at`, and the migrated schema matches ORM metadata.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380634091
+      }
+    ],
+    "1.10 Checkpoint: `docker compose up postgres` plus the migration step produces the full schema, and the schema-assertion test passes against it.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380634279
+      }
+    ],
+    "2.1 Implement `api/config.py` with pydantic-settings covering the database URL, `SESSION_TTL_SECONDS`, `BCRYPT_COST`, `CLAIM_BATCH_SIZE`, `POLL_INTERVAL_SECONDS`, `LEASE_SECONDS`, `MAILER_TIMEOUT_SECONDS`, `ALLOWED_EMAIL_DOMAINS`, `UNSUBSCRIBE_SECRET`, `JWT_SECRET` and the Brevo credentials, with the documented defaults, and the startup assertion that `LEASE_SECONDS >= 3 × MAILER_TIMEOUT_SECONDS`. Add a test asserting every settings field appears in `.env.example`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380634529
+      }
+    ],
+    "2.2 Write the property test for Property 17: configuration validation — startup succeeds exactly when the lease-to-timeout ratio holds, and the JWT `exp` and cookie `Max-Age` derive one lifetime from one variable.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380634672
+      }
+    ],
+    "2.3 Implement `api/security.py`: bcrypt hashing and verification at the configured cost, JWT issue and verify with PyJWT, and the cookie helper setting `httpOnly`, `Secure`, `SameSite=Strict` and `Max-Age` from `SESSION_TTL_SECONDS`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380634819
+      }
+    ],
+    "2.4 Write the property test for Property 18: a password is accepted only when it is at least 10 characters and at most 72 UTF-8 bytes, with multi-byte strings that pass the character check but exceed the byte cap rejected rather than truncated.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380634962
+      }
+    ],
+    "2.5 Implement `api/deps.py`: a `current_user` dependency reading the session cookie and a `require_admin` dependency returning `403` with no state change for non-admin callers.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380635093
+      }
+    ],
+    "2.6 Implement the auth router: `POST /api/auth/login` (including the `403` for unverified students and an existence-neutral `401`), `POST /api/auth/logout`, and `GET /api/auth/me` returning id, name, email, role, branch, derived study_year and subscribed.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380635215
+      }
+    ],
+    "2.7 Implement `api/ratelimit.py` as a DB-backed window counter over `rate_limit_events`, and wire it into login (10 per 15 min per email+IP), signup (5 per hour per IP) and verification resend (3 per hour per email), returning `429` with `Retry-After` and an existence-neutral body.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380635397
+      }
+    ],
+    "2.8 Write the property test for Property 19: for every generated sequence of attempt timestamps and every (limit, window) pair, a request is rejected exactly when prior in-window events reach the limit, and out-of-window events never affect the decision.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380635517
+      }
+    ],
+    "2.9 Implement `POST /api/students`: validation of branch, study_year, password bounds and the domain allowlist, consent enforcement, study-year-to-admission-year conversion, bcrypt hashing, and the three-way existence-neutral `202` covering new, existing-unverified and existing-verified addresses.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380635666
+      }
+    ],
+    "2.10 Implement `api/cli.py` with the `seed-admin` command reading `ADMIN_EMAIL` and `ADMIN_PASSWORD`, creating a verified admin with no branch or admission_year, exiting non-zero on a missing variable, and reporting no-op when the admin already exists. Add a test asserting no route can create a user with `role = 'admin'`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380635805
+      }
+    ],
+    "2.11 Implement `api/fanout.py` with both set-based statements: the deadline-side `INSERT ... SELECT FROM users` (one per `days_before`, skipped when the computed `send_at` is not in the future) and the student-side backfill `INSERT ... SELECT FROM deadlines` with the IST send-time expression inline, both using `ON CONFLICT DO NOTHING` on the reminder identity key. No Python iteration over users.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380635975
+      }
+    ],
+    "2.12 Write the property test for Property 2: `send_at` is always 09:00 IST on the IST calendar day `days_before` days before `due_at` regardless of the deadline's own clock time, and the SQL expression used by the backfill returns a value identical to the Python helper for every generated input.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380636121
+      }
+    ],
+    "2.13 Write the property test for Property 5: the fan-out selection, the backfill selection and a reference Python predicate agree for every generated population and all four wildcard combinations, and no admin, unsubscribed or unverified user ever appears.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380636269
+      }
+    ],
+    "2.14 Write the property test for Property 6: repeated fan-out produces the same reminder set as a single run, with no duplicate-key error.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380636432
+      }
+    ],
+    "2.15 Write the property test for Property 4: no reminder row with a `send_at` in the past exists after any fan-out or backfill operation, from either entry point.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380636636
+      }
+    ],
+    "2.16 Implement the deadlines router: `POST` (future-only `due_at`, study-year frozen to `target_admission_year`, NULL wildcards, fan-out in the same transaction), `PUT` (full replace, `422` on a missing field, version bump only on `due_at`/branch/cohort change, cancel-then-re-fan-out, `409` on a cancelled deadline), `DELETE` (terminal cancel plus unsent-reminder cancellation in one transaction) and `GET` (cohort-scoped for students, filterable for admins, ordered by `due_at`, hard limit 200, ISO-8601 UTC output).": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380636780
+      }
+    ],
+    "2.17 Write the property test for Property 12: the shared cancellation operation maps `pending` and `claimed` to `cancelled` and is the identity on `sent`, `failed` and `cancelled`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380636950
+      }
+    ],
+    "2.18 Write the property test for Property 15: deadline lists are ordered by `due_at` ascending, reminder lists by most recent attempt first, and neither exceeds 200 rows for any generated dataset.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380637088
+      }
+    ],
+    "2.19 Write the property test for Property 16: every registered route path begins with `/api`, and every admin-only route returns `403` to a student session while leaving the database unchanged.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380637295
+      }
+    ],
+    "2.20 Write the deadline integration tests: a past computed `send_at` never creates a row (required test 5); a student signing up after a deadline exists receives its future reminders (required test 6); moving `due_at` by `PUT` cancels old unsent reminders and creates new ones at the new version (required test 4); and a title-only edit leaves `version` and every reminder row untouched.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380637480
+      }
+    ],
+    "2.21 Implement `PATCH /api/students/me` accepting name, branch and study_year only, rejecting email, role, `email_verified` and `subscribed` with `422`, and on a cohort change cancelling now-unmatched pending reminders and running the backfill in one transaction.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380637735
+      }
+    ],
+    "2.22 Checkpoint: with the API container running, seeding the admin, logging in, creating a deadline for a seeded cohort and listing it as a student all work end to end, and creating a deadline produces reminder rows.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380637882
+      }
+    ],
+    "3.1 Define the `Mailer` protocol with its single `send(to, subject, html, text)` operation, the shared `SendFailed` exception, and `FakeMailer` with a configurable failure rate and an in-memory outbox.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380638026
+      }
+    ],
+    "3.2 Write the Jinja2 HTML and text templates for the reminder, verification and signup-notice emails, rendering every timestamp in IST and including the unsubscribe link placeholder in every reminder body.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380638129
+      }
+    ],
+    "3.3 Implement `BrevoMailer` posting to the Brevo transactional endpoint over HTTPS with `httpx`, an `api-key` header from configuration and a `MAILER_TIMEOUT_SECONDS` timeout, raising `SendFailed` on any non-2xx or transport error. Select the implementation from configuration with no provider reference outside the module.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380638282
+      }
+    ],
+    "3.4 Write the property test for Property 3: stored UTC instants round trip to the same IST wall clock, the API serialises them as ISO-8601 UTC, and the rendered email body shows the same IST wall clock.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380638468
+      }
+    ],
+    "3.5 Implement `worker/claim.py` as the single `UPDATE ... SET status='claimed', claimed_until = now() + lease, attempts = attempts + 1 WHERE id IN (SELECT ... ORDER BY send_at LIMIT :batch FOR UPDATE SKIP LOCKED) RETURNING *` statement, with no select-then-update path anywhere.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380638677
+      }
+    ],
+    "3.6 Implement `worker/send.py`: the pre-send gate re-reading reminder status, deadline version and deadline status inside the send transaction immediately before the mailer call; skip-and-cancel on a stale version or inactive deadline; the terminal write conditional on the row still being `claimed`; and exactly one `delivery_logs` row per attempt.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380638899
+      }
+    ],
+    "3.7 Write the property test for Property 8: the pre-send gate is total over every combination of reminder status, versions and parent status, returns send only in the fully-valid case, and never transitions a row out of a terminal status.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380639063
+      }
+    ],
+    "3.8 Implement `worker/loop.py`: startup config validation, the poll-claim-process cycle with one transaction per reminder, `POLL_INTERVAL_SECONDS` backoff on an empty batch, and graceful `SIGTERM` shutdown after the current reminder.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380639238
+      }
+    ],
+    "3.9 Write the integration test for a single worker against `FakeMailer(failure_rate=0)`: a due reminder is claimed, sent, marked `sent`, and logged exactly once.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380639378
+      }
+    ],
+    "3.10 Checkpoint: `docker compose up postgres api worker` delivers a seeded due reminder through `FakeMailer` and records it in `delivery_logs`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380639532
+      }
+    ],
+    "4.1 Implement the retry scheduling in `worker/send.py`: on failure increment `failure_count`, return the row to `pending`, clear `claimed_until`, and set `next_attempt_at` to `now()` plus 1, 5 or 30 minutes by failure number; on the third failure set `status = 'failed'`. Keep `attempts` as a claim counter, incremented only by the claim statement.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380639680
+      }
+    ],
+    "4.2 Write the property test for Property 10: the retry intervals are exactly 1, 5 and 30 minutes by failure number, `failure_count` reaching 3 sets `failed`, and no sequence of claims moves a `failed` reminder to any other status.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380639815
+      }
+    ],
+    "4.3 Write the property test for Property 11: across any sequence of claims, crashes and send outcomes, `attempts` equals the claim count, `failure_count` equals the failed-send count, and `delivery_logs` rows equal the attempts that reached the mailer.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380639941
+      }
+    ],
+    "4.4 Write the property test for Property 7: the claim query returns exactly the reference predicate restricted to the `send_at`-ordered prefix of `CLAIM_BATCH_SIZE`, and never returns a `sent`, `failed` or `cancelled` row.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380640075
+      }
+    ],
+    "4.5 Write the retry integration test (required test 3): `FakeMailer(failure_rate=1.0)` produces retries at the 1, 5 and 30-minute marks using a controllable clock, status `failed` after the third failure, and one `delivery_logs` row per attempt.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380640207
+      }
+    ],
+    "4.6 Write the concurrency integration test (required test 1): three worker replicas against 1,000 seeded due reminders with `FakeMailer` yield exactly 1,000 `sent` reminders and zero duplicate successful `delivery_logs` rows.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380640339
+      }
+    ],
+    "4.7 Write the crash-recovery integration test (required test 2): `SIGKILL` a worker mid-send, assert its claimed reminders are reclaimed once `claimed_until` lapses and are still delivered, and that `attempts` reflects the reclaim while `failure_count` does not.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380640478
+      }
+    ],
+    "4.8 Write the lease-safety integration test: a send lasting longer than `POLL_INTERVAL_SECONDS` but less than `LEASE_SECONDS` is not reclaimed by a second worker.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380640598
+      }
+    ],
+    "4.9 Write the property test for Property 9: across generated interleavings of deadline edits, cancellations and worker cycles, every outbox entry corresponds to a reminder whose version matched its parent and whose parent was active at send time.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380640725
+      }
+    ],
+    "4.10 Write the mid-send cancellation integration test: an unsubscribe or deadline cancel committed while a reminder is `claimed` wins the row, the conditional terminal write affects zero rows, and the `delivery_logs` row is still recorded for the mail that already left.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380640887
+      }
+    ],
+    "4.11 Scale the compose worker service to three replicas and add the rate-limit event pruning (events older than 24 hours) to the worker's existing polling loop.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380641018
+      }
+    ],
+    "4.12 Checkpoint: the full backend reliability suite — concurrency, crash recovery, retries, lease safety and stale-version safety — passes against real PostgreSQL.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380641166
+      }
+    ],
+    "5.1 Scaffold `/web` with Vite, React 18 and TypeScript in strict mode, pinning react, react-dom and react-router-dom as runtime dependencies and vite, @vitejs/plugin-react, typescript, the React type packages, vitest, the Testing Library packages and jsdom as dev-only. Configure `server.proxy` to forward `/api` to the api service and commit `package-lock.json`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380641312
+      }
+    ],
+    "5.2 Declare every API response and request type in `web/src/api/types.ts`, with no `any` anywhere.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380641464
+      }
+    ],
+    "5.3 Implement `web/src/api/client.ts` as the only module holding URLs: typed functions per endpoint, `credentials: 'same-origin'` on every call, `ApiError` thrown on non-2xx and a distinguishable `UnauthorizedError` on 401. No component calls `fetch`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380641624
+      }
+    ],
+    "5.4 Implement `web/src/lib/datetime.ts` formatting UTC ISO strings in Asia/Kolkata with `Intl.DateTimeFormat` and computing whole days remaining, with no date library.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380641805
+      }
+    ],
+    "5.5 Build the app shell: the router, a session context loading `GET /api/auth/me` once at mount, client-side `/admin/*` guards for navigation, a global redirect to `/login` on `UnauthorizedError`, and the shared `Loading` and `ErrorBanner` components used by every networked page.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380641987
+      }
+    ],
+    "5.6 Build `/signup` with name, email, branch and study-year dropdowns, password and an explicit consent checkbox; field-level validation mirroring the API bounds; submit blocked without consent; and a \"check your email\" screen on `202`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380642190
+      }
+    ],
+    "5.7 Write frontend test 7: the signup form shows field-level validation errors and blocks submit without consent.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380642389
+      }
+    ],
+    "5.8 Build `/login` with loading and error states, including the distinct unverified-email message on `403`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380642739
+      }
+    ],
+    "5.9 Build `/deadlines` listing the student's upcoming deadlines in IST with days remaining, plus the explanatory empty state when the derived study_year exceeds 4.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380642936
+      }
+    ],
+    "5.10 Write frontend test 8: the deadline list renders UTC timestamps as the correct IST dates.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380643135
+      }
+    ],
+    "5.11 Write `infra/nginx.conf` serving the built bundle and reverse-proxying `/api/*` to the api container, add `infra/Dockerfile.web` with the production build, add the `web` service to compose, and assert no CORS middleware is registered on the API.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380643297
+      }
+    ],
+    "5.12 Checkpoint: the whole stack runs on one origin — sign up, log in and view cohort-scoped deadlines in IST through nginx with an httpOnly cookie and no CORS.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380643433
+      }
+    ],
+    "6.1 Implement verification: hashed single-use tokens with a 24-hour expiry, the verification email on signup, `POST /api/verification/verify` setting `email_verified` and triggering the backfill, `POST /api/verification/resend` always returning `202`, and `400` responses distinguishing expired from invalid.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380643603
+      }
+    ],
+    "6.2 Write the property test for Property 14: across generated sequences of deadline, fan-out and worker operations, the outbox contains no message to an unverified student other than verification and signup-notice mail.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380643759
+      }
+    ],
+    "6.3 Build the `/verify/:token` route calling the API on mount and showing success, expired or invalid outcomes.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380643886
+      }
+    ],
+    "6.4 Implement HMAC unsubscribe tokens signed with `UNSUBSCRIBE_SECRET`, embed the link in every reminder email, and implement `POST /api/unsubscribe` setting `subscribed = false` and cancelling pending and claimed reminders in one transaction, idempotent on repeat, `400` on a bad signature, and rejecting a bare user id.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380644029
+      }
+    ],
+    "6.5 Write the property test for Property 13: tokens round trip to their student id, every single-character mutation and every wrong-secret signature fails verification, age never affects verification, and repeated unsubscribes leave identical state and response.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380644223
+      }
+    ],
+    "6.6 Build the `/unsubscribe/:token` route showing confirmation then result, with repeat visits showing the same confirmation.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380644360
+      }
+    ],
+    "6.7 Implement `POST /api/subscription` re-subscribing and running the backfill, and add the subscription toggle to `/deadlines` driven by `GET /api/auth/me`.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380644478
+      }
+    ],
+    "6.8 Build `/admin/deadlines` with list, create, edit and cancel, two dropdowns each carrying an explicit \"All\" option, and the audience rendered back as text before submit.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380644619
+      }
+    ],
+    "6.9 Implement `GET /api/reminders` defaulting to `status=failed`, validating the status against the column enumeration, including student name and email, deadline title, attempts, failure count and latest error, ordered by most recent attempt with a 200-row limit; then build `/admin/reminders?status=failed` against it.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380644791
+      }
+    ],
+    "6.10 Write frontend test 9: a non-admin visiting `/admin/deadlines` is redirected.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380644947
+      }
+    ],
+    "6.11 Checkpoint: a student can verify by email, receive a reminder carrying a working unsubscribe link, unsubscribe without a session and re-subscribe; an admin can manage deadlines and inspect failures.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380645075
+      }
+    ],
+    "7.1 Write `scripts/loadtest.py` as a runnable harness that seeds N due reminders, runs three workers against `FakeMailer`, and prints sent, lost and duplicate counts.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380645211
+      }
+    ],
+    "7.2 Add the GitHub Actions workflow running ruff, mypy, pytest against a PostgreSQL service container, and the frontend tests, on every push, with the interpreter set to Python 3.12 and Node 22.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380645340
+      }
+    ],
+    "7.3 Write the README covering setup, every environment variable, the architecture, the at-least-once duplicate caveat, the unsubscribe-secret rotation warning, the absence of session revocation, the no-shrinking limit of the property harness, the chosen indexes and why, and an empty slot for measured numbers.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380645467
+      }
+    ],
+    "7.4 Add the dependency-policy test asserting no `>=`, `^` or `~` version ranges in `pyproject.toml` or `package.json`, that both lock files are committed, and that the installed package set matches the approved list exactly.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380645623
+      }
+    ],
+    "7.6 Checkpoint: a clean clone runs `docker compose up`, applies migrations, seeds the admin, serves the app on one origin, and passes the full suite in CI.": [
+      {
+        "executionId": "126a0cf8-dbc1-4ed8-b829-317e6da685b3",
+        "chatSessionId": "sess_48a8eca7-04aa-4b35-ada1-3cb8ab88c85b",
+        "timestamp": 1798380645773
+      }
+    ]
+  }
+}

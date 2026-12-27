@@ -1,0 +1,55 @@
+[project]
+name = "campus-deadline-reminder"
+version = "0.1.0"
+description = "Campus Deadline Reminder System - API and queue worker"
+requires-python = "==3.12.*"
+dependencies = [
+    "alembic==1.20.1",
+    "bcrypt==5.1.0",
+    "fastapi==0.169.0",
+    "httpx==0.29.0",
+    "jinja2==3.1.6",
+    "psycopg[binary]==3.3.11",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "pyjwt==2.15.1",
+    "sqlalchemy==2.1.10",
+    "uvicorn[standard]==0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis==6.179.0",
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Spec documents contain illustrative Python in fenced blocks; they are prose, not source.
+extend-exclude = [".kiro", "web", "migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+files = ["api", "worker", "tests"]
+exclude = ["^web/", "^migrations/versions/"]
+
+[[tool.mypy.overrides]]
+# Hypothesis's @given rewrites signatures; strict mode cannot follow it.
+module = "tests.*"
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "integration: requires a live PostgreSQL instance",
+]
