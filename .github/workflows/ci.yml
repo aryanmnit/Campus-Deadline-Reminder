@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# A superseded run of the same branch has no value; cancel it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
+jobs:
+  backend:
+    name: Backend (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+
+    # Integration tests run against real PostgreSQL. SQLite is never
+    # substituted: FOR UPDATE SKIP LOCKED does not exist there, and the whole
+    # concurrency design would go untested.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: campus
+          POSTGRES_PASSWORD: campus
+          POSTGRES_DB: campus_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U campus -d campus_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+psycopg://campus:campus@localhost:5432/campus_test
+      TEST_DATABASE_URL: postgresql+psycopg://campus:campus@localhost:5432/campus_test
+      JWT_SECRET: ci-only-jwt-secret-not-a-real-credential
+      UNSUBSCRIBE_SECRET: ci-only-unsubscribe-secret-not-a-real-credential
+      MAILER_BACKEND: fake
+      BCRYPT_COST: "4"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.14.0"
+          enable-cache: true
+
+      - name: Pin Python
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        # --frozen fails if uv.lock is out of date with pyproject.toml, so a
+        # manifest edited without re-locking cannot pass.
+        run: uv sync --frozen --all-groups
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Format check
+        run: uv run ruff format --check .
+
+      - name: Type check
+        run: uv run mypy
+
+      - name: Apply migrations
+        run: uv run alembic upgrade head
+
+      - name: Test
+        run: uv run pytest -q
+
+      - name: Load test (1,000 reminders, 3 workers)
+        # Fails the build on any lost or duplicated reminder.
+        run: uv run python -m scripts.loadtest --reminders 1000 --workers 3
+
+  frontend:
+    name: Frontend (tsc, vitest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        # npm ci installs exactly what package-lock.json pins and fails if the
+        # lock file disagrees with package.json.
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  stack:
+    name: Docker stack builds and serves
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create a .env for the stack
+        run: |
+          cp .env.example .env
+          {
+            echo "DATABASE_URL=postgresql+psycopg://campus:campus@postgres:5432/campus"
+            echo "POSTGRES_USER=campus"
+            echo "POSTGRES_PASSWORD=campus"
+            echo "POSTGRES_DB=campus"
+            echo "JWT_SECRET=ci-only-jwt-secret-not-a-real-credential"
+            echo "UNSUBSCRIBE_SECRET=ci-only-unsubscribe-secret-not-real"
+            echo "MAILER_BACKEND=fake"
+            echo "COOKIE_SECURE=false"
+            echo "ADMIN_EMAIL=admin@campus.test"
+            echo "ADMIN_PASSWORD=admin-ci-password"
+          } >> .env
+
+      - name: Build and start
+        run: docker compose -f infra/docker-compose.yml up -d --build
+
+      - name: Wait for the single origin to answer
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/health > /dev/null; then
+              echo "api reachable through nginx"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "the stack did not come up in time"
+          docker compose -f infra/docker-compose.yml logs --tail 80
+          exit 1
+
+      - name: Check the bundle and the proxy share one origin
+        run: |
+          curl -fsS http://localhost:8080/ | grep -q 'id="root"'
+          test "$(curl -fsS http://localhost:8080/api/health)" = '{"message":"ok"}'
+          # No CORS headers, because there is no cross-origin request to allow.
+          test -z "$(curl -fsSI -H 'Origin: https://elsewhere.example' \
+            http://localhost:8080/api/health | grep -i access-control || true)"
+
+      - name: Seed the admin
+        run: docker compose -f infra/docker-compose.yml run --rm api python -m api.cli seed-admin
+
+      - name: Stop
+        if: always()
+        run: docker compose -f infra/docker-compose.yml down -v
