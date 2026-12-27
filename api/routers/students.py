@@ -7,28 +7,20 @@ enumeration oracle while the real owner of the address still learns what
 happened.
 """
 
-from datetime import timedelta
-
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
 
-from api.constants import (
-    RATE_LIMIT_SIGNUP,
-    VERIFICATION_TOKEN_TTL_HOURS,
-)
+from api.constants import RATE_LIMIT_SIGNUP
 from api.deps import ClientIpDep, SessionDep, SessionFactoryDep, SettingsDep, StudentDep
 from api.fanout import backfill_student, cancel_mismatched_for_user
-from api.models import User, VerificationToken
-from api.notifications import send_signup_notice_email, send_verification_email
+from api.models import User
+from api.notifications import send_signup_notice_email
 from api.ratelimit import RateLimited, enforce, signup_key
 from api.routers.auth import to_me_response
+from api.routers.verification import issue_and_send
 from api.schemas import MeResponse, MessageResponse, StudentCreate, StudentUpdate
-from api.security import PasswordPolicyError, generate_verification_token, hash_password
-from api.timeutil import (
-    admission_year_from_study_year,
-    now_utc,
-    study_year_from_admission_year,
-)
+from api.security import PasswordPolicyError, hash_password
+from api.timeutil import admission_year_from_study_year, now_utc
 from api.validators import is_domain_allowed
 
 router = APIRouter(prefix="/api/students", tags=["students"])
@@ -37,27 +29,6 @@ router = APIRouter(prefix="/api/students", tags=["students"])
 _SIGNUP_ACCEPTED = (
     "Check your inbox. If the address can be used, a confirmation link is on its way."
 )
-
-
-async def _issue_verification(
-    session: SessionDep, *, user: User, settings: SettingsDep, mailer: object
-) -> None:
-    raw, token_hash = generate_verification_token()
-    expires_at = now_utc() + timedelta(hours=VERIFICATION_TOKEN_TTL_HOURS)
-    session.add(VerificationToken(user_id=user.id, token_hash=token_hash, expires_at=expires_at))
-    await session.flush()
-    await send_verification_email(
-        mailer,  # type: ignore[arg-type]
-        to=user.email,
-        name=user.name,
-        branch=user.branch or "",
-        study_year=study_year_from_admission_year(user.admission_year or 0, now_utc())
-        if user.admission_year
-        else 0,
-        token=raw,
-        expires_at=expires_at,
-        base_url=settings.app_base_url,
-    )
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=MessageResponse)
@@ -103,7 +74,7 @@ async def create_student(
                 mailer, to=existing.email, name=existing.name, base_url=settings.app_base_url
             )
         else:
-            await _issue_verification(session, user=existing, settings=settings, mailer=mailer)
+            await issue_and_send(session, user=existing, settings=settings, mailer=mailer)
         return MessageResponse(message=_SIGNUP_ACCEPTED)
 
     user = User(
@@ -119,7 +90,7 @@ async def create_student(
     session.add(user)
     await session.flush()
 
-    await _issue_verification(session, user=user, settings=settings, mailer=mailer)
+    await issue_and_send(session, user=user, settings=settings, mailer=mailer)
     return MessageResponse(message=_SIGNUP_ACCEPTED)
 
 

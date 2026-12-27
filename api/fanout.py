@@ -67,17 +67,24 @@ FAN_OUT_SQL = text(
 BACKFILL_SQL = text(
     f"""
     INSERT INTO reminders ({_REMINDER_COLUMNS})
-    SELECT d.id, CAST(:user_id AS bigint), d.version, CAST(:days_before AS smallint),
+    SELECT d.id, u.id, d.version, CAST(:days_before AS smallint),
            s.send_at, s.send_at, 'pending', 0, 0
       FROM deadlines d
      CROSS JOIN LATERAL (SELECT {SEND_AT_SQL} AS send_at) s
-     WHERE d.status = 'active'
+      JOIN users u ON u.id = CAST(:user_id AS bigint)
+     WHERE {_ELIGIBLE_STUDENT}
+       AND d.status = 'active'
        AND d.due_at > CAST(:now AS timestamptz)
        AND s.send_at > CAST(:now AS timestamptz)
        AND (d.branch IS NULL OR d.branch = CAST(:branch AS varchar(8)))
        AND (d.target_admission_year IS NULL
             OR d.target_admission_year = CAST(:admission_year AS smallint))
-    ON CONFLICT (deadline_id, user_id, deadline_version, days_before) DO NOTHING
+    ON CONFLICT (deadline_id, user_id, deadline_version, days_before) DO UPDATE
+       SET status = 'pending',
+           next_attempt_at = EXCLUDED.next_attempt_at,
+           claimed_until = NULL,
+           updated_at = now()
+     WHERE reminders.status = 'cancelled'
     """
 )
 
@@ -133,7 +140,19 @@ async def backfill_student(
 
     Used on verification, on re-subscribe, and after a cohort change. Reminders
     whose send time has already passed are filtered out inside the statement.
-    Returns the number of reminders inserted.
+
+    The statement re-checks the student's own eligibility rather than trusting
+    the caller to have done so. Every caller does check, but an invariant worth
+    having is worth enforcing where it cannot be bypassed: an unverified or
+    unsubscribed student must never acquire a queued reminder.
+
+    A conflicting row that is ``cancelled`` is revived rather than skipped.
+    Unsubscribing cancels a student's queued reminders, and those rows keep
+    occupying the unique key, so a plain ``DO NOTHING`` would make re-subscribing
+    a no-op - the reminders would never come back. Only ``cancelled`` rows are
+    touched; ``sent``, ``failed``, ``pending`` and ``claimed`` are left alone.
+
+    Returns the number of reminders inserted or revived.
     """
     at = now or now_utc()
     inserted = 0

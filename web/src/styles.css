@@ -344,3 +344,91 @@ body {
 .table tr:last-child td {
   border-bottom: none;
 }
+
+.table__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.table__actions .button {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.table__muted {
+  color: var(--muted);
+}
+
+.table__error {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  color: var(--danger);
+  max-width: 280px;
+  word-break: break-word;
+}
+
+/* --- Admin forms ------------------------------------------------------ */
+
+.admin-form {
+  padding: 20px;
+  margin-bottom: 32px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.admin-form h2 {
+  margin: 0 0 16px;
+  font-size: 17px;
+}
+
+.admin-form__cohort {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.admin-form__audience {
+  margin: 8px 0 16px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+
+.admin-form__actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-list__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.admin-list__header h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.admin-list__header label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.admin-list__header select {
+  padding: 6px 10px;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}

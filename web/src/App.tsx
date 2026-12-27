@@ -1,9 +1,13 @@
 import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 
 import { RedirectIfSignedIn, RequireAdmin, RequireAuth } from './components/Guards';
+import { AdminDeadlinesPage } from './routes/AdminDeadlinesPage';
+import { AdminRemindersPage } from './routes/AdminRemindersPage';
 import { DeadlinesPage } from './routes/DeadlinesPage';
 import { LoginPage } from './routes/LoginPage';
 import { SignupPage } from './routes/SignupPage';
+import { UnsubscribePage } from './routes/UnsubscribePage';
+import { VerifyPage } from './routes/VerifyPage';
 import { useSession } from './session';
 
 function Nav(): JSX.Element {
@@ -99,14 +103,14 @@ export function App(): JSX.Element {
             </RequireAuth>
           }
         />
+        {/* Reached from an inbox, so both are public: the token is the proof. */}
+        <Route path="/verify/:token" element={<VerifyPage />} />
+        <Route path="/unsubscribe/:token" element={<UnsubscribePage />} />
         <Route
           path="/admin/deadlines"
           element={
             <RequireAdmin>
-              <main className="page">
-                <h1>Manage deadlines</h1>
-                <p>Coming in the next phase.</p>
-              </main>
+              <AdminDeadlinesPage />
             </RequireAdmin>
           }
         />
@@ -114,10 +118,7 @@ export function App(): JSX.Element {
           path="/admin/reminders"
           element={
             <RequireAdmin>
-              <main className="page">
-                <h1>Failed reminders</h1>
-                <p>Coming in the next phase.</p>
-              </main>
+              <AdminRemindersPage />
             </RequireAdmin>
           }
         />

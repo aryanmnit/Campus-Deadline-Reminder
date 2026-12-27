@@ -158,8 +158,9 @@ async def test_backfill_selects_the_same_set_from_the_other_direction(
             email_verified=verified,
         )
 
-        # Backfill is only ever called for an eligible student; eligibility
-        # itself is the caller's gate, so assert on cohort agreement only.
+        # The backfill statement re-checks the student's own eligibility, so it
+        # is called here even for unsubscribed and unverified students: they
+        # must come back with nothing.
         await backfill_student(
             session, user_id=user_id, branch=branch, admission_year=admission_year
         )
@@ -169,18 +170,19 @@ async def test_backfill_selects_the_same_set_from_the_other_direction(
             text("SELECT count(*) FROM reminders WHERE user_id = :id"), {"id": user_id}
         )
         created = rows.scalar_one()
-        cohort_admits = matches(
+        should_create = matches(
             user_branch=branch,
             user_admission_year=admission_year,
             user_role="student",
-            user_subscribed=True,
-            user_verified=True,
+            user_subscribed=subscribed,
+            user_verified=verified,
             cohort_branch=cohort["branch"],  # type: ignore[arg-type]
             cohort_admission_year=cohort["target_admission_year"],  # type: ignore[arg-type]
         )
-        assert (created > 0) is cohort_admits, (
+        assert (created > 0) is should_create, (
             f"deadline {deadline_id} cohort={cohort} student branch={branch} "
-            f"year={admission_year} created={created}"
+            f"year={admission_year} subscribed={subscribed} verified={verified} "
+            f"created={created}"
         )
 
 

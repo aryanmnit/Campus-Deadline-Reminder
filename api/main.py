@@ -15,7 +15,14 @@ from api.config import Settings, get_settings, validate_runtime_config
 from api.db import create_engine, create_session_factory
 from api.mailer.base import Mailer
 from api.mailer.fake import FakeMailer
-from api.routers import auth, deadlines, students
+from api.routers import (
+    auth,
+    deadlines,
+    reminders,
+    students,
+    subscription,
+    verification,
+)
 from api.schemas import MessageResponse
 
 
@@ -77,7 +84,10 @@ def create_app(settings: Settings | None = None, mailer: Mailer | None = None) -
 
     app.include_router(auth.router)
     app.include_router(students.router)
+    app.include_router(verification.router)
     app.include_router(deadlines.router)
+    app.include_router(reminders.router)
+    app.include_router(subscription.router)
 
     @app.get("/api/health", response_model=MessageResponse, tags=["meta"])
     async def health() -> MessageResponse:
