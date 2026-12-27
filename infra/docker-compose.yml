@@ -1,0 +1,89 @@
+# Local development stack. Run from the repository root:
+#   docker compose -f infra/docker-compose.yml up -d
+# The api and worker images are identical; only the command differs.
+
+name: campus-deadline-reminder
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-campus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-campus}
+      POSTGRES_DB: ${POSTGRES_DB:-campus}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-campus} -d ${POSTGRES_DB:-campus}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Applies Alembic migrations, then exits. Migrations are an explicit step;
+  # the API never creates schema from ORM metadata at runtime.
+  migrate:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.api
+    command: ["uv", "run", "alembic", "upgrade", "head"]
+    env_file: ../.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://campus:campus@postgres:5432/campus}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.api
+    command: ["uv", "run", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file: ../.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://campus:campus@postgres:5432/campus}
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Scale with: docker compose -f infra/docker-compose.yml up -d --scale worker=3
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.api
+    command: ["uv", "run", "python", "-m", "worker.loop"]
+    env_file: ../.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://campus:campus@postgres:5432/campus}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    deploy:
+      replicas: 3
+    restart: unless-stopped
+
+  # Behind a profile until phase 5 builds infra/Dockerfile.web; task 5.11
+  # removes the profile so `up` brings the whole single-origin stack online.
+  web:
+    profiles: ["web"]
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
