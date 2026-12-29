@@ -168,7 +168,16 @@ each variable with an empty value.
 | `FAKE_MAILER_FAILURE_RATE` | `0.0` | Failure probability for the fake mailer. |
 | `FAKE_MAILER_DELAY_SECONDS` | `0.0` | Artificial send delay; used only by tests. |
 | `APP_BASE_URL` | `http://localhost:8080` | Builds verification and unsubscribe links. |
+| `ENVIRONMENT` | `development` | `production` tightens the startup checks; see below. |
+| `SITE_DOMAIN` | — | Domain Caddy obtains a certificate for. Production only. |
+| `ACME_EMAIL` | — | Where Let's Encrypt sends expiry warnings. Production only. |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | — | Read only by `seed-admin`. |
+
+With `ENVIRONMENT=production` the API and worker refuse to start when
+`MAILER_BACKEND=fake`, when `COOKIE_SECURE` is false, or when `APP_BASE_URL` is plain
+HTTP. The first of those is the one that matters: a fake mailer in production looks
+exactly like a working system that delivers nothing, which is the worst possible
+failure for a reminder service.
 
 The worker refuses to start if `LEASE_SECONDS < 3 × MAILER_TIMEOUT_SECONDS`. A lease
 that expires while a send is still in flight lets a second worker claim the same
@@ -183,6 +192,257 @@ domain, so it can deliver to arbitrary classmate addresses without owning a doma
 
 No test needs the key: `BrevoMailer` is tested against a stubbed transport, and the
 load harness never touches the network.
+
+## Deploying to Oracle Cloud (Always Free)
+
+One Ubuntu 22.04 ARM64 VM runs the whole stack from the committed Compose files, with
+Caddy in front terminating TLS. nginx keeps its existing job unchanged: serve the
+bundle and proxy `/api/*` to the API. Caddy is the only container holding public ports.
+
+```
+internet ──► :80 :443 Caddy ──► web (nginx) ──┬──► static bundle
+                  │                           └──► /api/* ──► api
+                  │                                             │
+            Let's Encrypt                     worker ×1 ────────┴──► postgres
+                                                              (127.0.0.1 only)
+```
+
+Everything below is yours to run. Nothing is provisioned for you and no secret is
+committed.
+
+### 1. Create the VM
+
+In the Oracle Cloud console:
+
+1. **Compute → Instances → Create instance.**
+2. Image: **Canonical Ubuntu 22.04** (confirm the **aarch64** build).
+3. Shape: **Ampere → VM.Standard.A1.Flex**, **2 OCPU, 12 GB**. Always Free allows up
+   to 4 OCPU and 24 GB of Ampere across your tenancy, so this leaves room to grow.
+4. Networking: a public subnet, **Assign a public IPv4 address**.
+5. Add your SSH public key, then create.
+
+Note the public IP. If "Out of host capacity" appears, Ampere is temporarily full in
+that availability domain — try another AD or retry later; this is normal on the free
+tier and not a configuration problem.
+
+### 2. Open ports 80 and 443 — in both places
+
+This is the single most common reason a new OCI VM looks unreachable. Oracle filters
+traffic in **two** independent layers and you must open both. The security list alone
+is not enough, because Oracle's Ubuntu images ship with iptables rules that accept
+only SSH.
+
+**Layer 1, the VCN security list.** Networking → Virtual Cloud Networks → your VCN →
+your subnet → Security Lists → Default → Add Ingress Rules:
+
+| Source | IP protocol | Destination port |
+| --- | --- | --- |
+| `0.0.0.0/0` | TCP | `80` |
+| `0.0.0.0/0` | TCP | `443` |
+
+**Layer 2, the host firewall.** Over SSH:
+
+```bash
+# Insert before the catch-all REJECT that Oracle's image installs.
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+sudo netfilter-persistent save      # survives reboot
+
+sudo iptables -L INPUT -n --line-numbers | head -12   # confirm both ACCEPTs
+```
+
+Do not `ufw enable` on these images unless you intend to manage the whole ruleset with
+ufw: it writes a parallel chain and the two sets of rules interact confusingly. If you
+prefer ufw, flush Oracle's rules first and accept that you are now responsible for
+keeping port 22 open.
+
+### 3. Install Docker and make
+
+```bash
+sudo apt-get update && sudo apt-get install -y ca-certificates curl make
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  | sudo tee /etc/apt/keyrings/docker.asc > /dev/null
+echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] \
+https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo usermod -aG docker $USER && newgrp docker
+docker compose version
+```
+
+### 4. Point a hostname at the VM
+
+Let's Encrypt will not issue a certificate for a bare IP, so you need a name.
+[DuckDNS](https://www.duckdns.org) is free and adequate:
+
+1. Sign in, create a subdomain, e.g. `campus-deadlines`.
+2. Set its IP to the VM's public IPv4 address and **Update**.
+3. Verify from your laptop before going further — a certificate request against a
+   name that does not resolve yet burns a Let's Encrypt rate-limit slot:
+
+```bash
+dig +short campus-deadlines.duckdns.org    # must print the VM's IP
+```
+
+DuckDNS records do not expire while the IP is static, so no updater cron is needed for
+a fixed OCI public IP. If you later switch to an ephemeral IP, add DuckDNS's updater
+script to cron.
+
+### 5. Clone and configure
+
+```bash
+git clone <your-repository-url> campus-deadline-reminder
+cd campus-deadline-reminder
+cp .env.example .env
+```
+
+Fill in `.env`. These four are yours to paste; the repository contains no values:
+
+| Variable | Where it comes from |
+| --- | --- |
+| `JWT_SECRET` | Generate: `openssl rand -base64 48` |
+| `UNSUBSCRIBE_SECRET` | Generate: `openssl rand -base64 48` |
+| `BREVO_API_KEY` | Brevo → SMTP & API → API keys. Verify a sender address first. |
+| `ADMIN_PASSWORD` | Choose one, at least 10 characters. |
+
+And set these to match your deployment:
+
+```ini
+ENVIRONMENT=production
+SITE_DOMAIN=campus-deadlines.duckdns.org
+ACME_EMAIL=you@example.com
+APP_BASE_URL=https://campus-deadlines.duckdns.org
+COOKIE_SECURE=true
+MAILER_BACKEND=brevo
+MAIL_FROM_EMAIL=the-verified-brevo-sender@example.com
+DATABASE_URL=postgresql+psycopg://campus:CHOOSE_A_PASSWORD@postgres:5432/campus
+POSTGRES_USER=campus
+POSTGRES_PASSWORD=CHOOSE_A_PASSWORD
+POSTGRES_DB=campus
+ADMIN_EMAIL=you@example.com
+```
+
+`POSTGRES_PASSWORD` and the password inside `DATABASE_URL` must match. The database is
+bound to `127.0.0.1` and never published, but it still deserves a real password.
+
+```bash
+chmod 600 .env     # it holds every secret
+```
+
+### 6. First deploy
+
+```bash
+make deploy
+```
+
+That runs, in order: `git pull`, build, start the database, apply migrations to
+completion, restart the application. It refuses to start if any required secret is
+blank, and waits for `https://$SITE_DOMAIN/api/health` before reporting success.
+
+The first run takes several minutes — it builds the images natively on the VM and
+Caddy obtains the certificate. If the health check times out, the cause is almost
+always certificate issuance:
+
+```bash
+make prod-logs SERVICE=caddy
+```
+
+### 7. Seed the admin, once
+
+```bash
+make seed-admin
+```
+
+Re-running it is safe: it reports "no action taken" if the account exists. There is no
+endpoint that creates an administrator, by design.
+
+### 8. Nightly backups
+
+```bash
+mkdir -p backups
+crontab -e
+```
+
+```cron
+0 3 * * * cd /home/ubuntu/campus-deadline-reminder && ./infra/backup.sh >> backups/backup.log 2>&1
+```
+
+`make backup` runs it by hand. Dumps are gzipped `pg_dump --clean --if-exists` files
+kept for 14 days, and the script deletes a zero-length dump rather than leaving
+something that looks like a backup but is not.
+
+**Restore:**
+
+```bash
+make restore DUMP=backups/campus-2027-01-10-0300.sql.gz
+```
+
+That stops the API and worker, replays the dump over the live database, and starts
+them again. It pauses five seconds first, because it overwrites current data.
+
+This is local-disk only. On a single free-tier VM there is nowhere else to put it, so
+it protects against a bad migration or a mistaken delete, not against losing the VM.
+Copy a dump off the box periodically once the data matters:
+
+```bash
+scp ubuntu@<vm-ip>:campus-deadline-reminder/backups/campus-*.sql.gz ./
+```
+
+### 9. Rollback
+
+Images are built from the working tree, so rolling back is checking out the previous
+commit and deploying again:
+
+```bash
+git log --oneline -5
+git checkout <previous-commit>
+make deploy
+```
+
+**Migrations do not roll back automatically.** Every migration here has a `downgrade`,
+but running one is a deliberate act:
+
+```bash
+docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml \
+  run --rm migrate alembic downgrade -1
+```
+
+Restore from a dump instead if the schema change dropped or rewrote data — a
+`downgrade` recreates structure, not content. The safe order for a bad deploy is:
+roll the code back first, confirm the old code runs against the new schema (it
+usually does, since these migrations only add tables), and only downgrade if it does
+not.
+
+### 10. Smoke-test checklist
+
+Run these against the live HTTPS URL after the first deploy and after any deploy that
+touches auth, mail or the worker.
+
+| # | Check | How | Expected |
+| --- | --- | --- | --- |
+| 1 | Certificate is valid | `curl -vI https://$SITE_DOMAIN 2>&1 \| grep -E "SSL cert\|issuer\|expire"` | Issued by Let's Encrypt, not expired, matches the hostname |
+| 2 | Single origin, no CORS | `curl -sI -H 'Origin: https://elsewhere.example' https://$SITE_DOMAIN/api/health \| grep -i access-control` | No output |
+| 3 | Database not reachable | `nc -zv $SITE_DOMAIN 5432` from your laptop | Connection refused or timeout |
+| 4 | Signup | Open `/signup`, register with a real address you can read | "Check your inbox" screen |
+| 5 | Verification mail arrives | Check that inbox | Mail from your Brevo sender, link to `/verify/...`, states 24-hour expiry |
+| 6 | Verification works | Click the link | "Your email address is confirmed" |
+| 7 | Login | Sign in with the new account | Lands on `/deadlines` |
+| 8 | Password reveal | Toggle "Show" on the login form | Characters appear; the form does not submit |
+| 9 | Admin creates a deadline | Sign in as admin, `/admin/deadlines`, add one for that student's branch and year, due in ~9 days | Appears in the list; the audience line reads back correctly |
+| 10 | Reminder rows exist | `docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml exec postgres psql -U campus -d campus -c "SELECT days_before, send_at AT TIME ZONE 'Asia/Kolkata' FROM reminders ORDER BY days_before"` | Two rows, at 09:00 IST, 7 and 1 days before the deadline |
+| 11 | A forced send delivers | `... exec postgres psql -U campus -d campus -c "UPDATE reminders SET next_attempt_at = now() - interval '1 minute' WHERE days_before = 7"` then `make prod-logs SERVICE=worker` | Log line `reminder N -> sent`, and the mail arrives |
+| 12 | Delivery recorded once | `... -c "SELECT result, count(*) FROM delivery_logs GROUP BY result"` | One `sent` row per reminder, no duplicates |
+| 13 | Unsubscribe while logged out | Open the unsubscribe link from that email in a private window | Confirmation page; clicking it reports success |
+| 14 | Unsubscribe took effect | `... -c "SELECT subscribed FROM users WHERE email = '...'"` | `f`, and that student's pending reminders are `cancelled` |
+| 15 | Password reset | `/forgot-password`, then follow the emailed link | Generic confirmation; link sets a new password; you land on sign-in, **not** signed in |
+| 16 | New password works | Sign in with it, then try the old one | New succeeds, old gives 401 |
+| 17 | Admin failure view | `/admin/reminders?status=failed` | Loads; empty is the expected result on a healthy system |
+| 18 | Worker survives a restart | `docker compose ... restart api` then reload `/deadlines` | No 502 — nginx re-resolves the API at request time |
+
+Checks 4 to 16 use real email, so keep an eye on Brevo's free tier: **300 sends a day**.
+Each signup costs one message, each reminder one more.
 
 ## Known limits
 

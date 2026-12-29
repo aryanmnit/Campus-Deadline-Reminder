@@ -1,0 +1,108 @@
+# Production overrides for a single ARM64 VM.
+#
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d
+#
+# or just `make deploy`, which does pull, build, migrate, restart in order.
+#
+# This layers three things over the base file: Caddy as the TLS terminator,
+# production settings for the application, and PostgreSQL tuning for the VM
+# shape. The base file is unchanged, so local development and the tested nginx
+# configuration stay exactly as they are.
+
+name: campus-deadline-reminder
+
+services:
+  postgres:
+    # Tuned for VM.Standard.A1.Flex with 2 OCPU and 12 GB, shared with the app.
+    # shared_buffers at 1 GB leaves plenty for the API, worker and page cache;
+    # effective_cache_size tells the planner what the OS is likely holding.
+    # max_connections is generous: the API and worker each keep a small pool.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=50
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - wal_compression=on
+      - -c
+      - log_min_duration_statement=1000
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../backups:/backups
+    restart: always
+
+  migrate:
+    environment:
+      ENVIRONMENT: production
+    restart: "no"
+
+  api:
+    environment:
+      ENVIRONMENT: production
+    restart: always
+    # Leave headroom for postgres and the worker on a 2 OCPU box.
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+
+  worker:
+    environment:
+      ENVIRONMENT: production
+    restart: always
+    # One replica in production. The three-replica figure in the README is a
+    # measured load-test result, not the deployed topology: a few hundred
+    # reminders a day needs one worker, and a single replica makes the logs
+    # readable and the lease behaviour easy to reason about.
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  web:
+    restart: always
+
+  # The only service holding public ports.
+  caddy:
+    image: caddy:2.8-alpine
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Both are read from .env; Caddy fails fast if SITE_DOMAIN is unset.
+      SITE_DOMAIN: ${SITE_DOMAIN:?SITE_DOMAIN must be set in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account key. Losing this volume means
+      # re-issuing certificates, which Let's Encrypt rate-limits.
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: always
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

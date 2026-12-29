@@ -45,9 +45,15 @@ async def test_no_access_control_headers_are_returned(client: AsyncClient) -> No
 
 
 def test_nginx_proxies_the_api_prefix() -> None:
-    """Requirement 22.1."""
+    """Requirement 22.1.
+
+    The upstream is a variable so nginx re-resolves the api container per
+    request; see test_deployment.py for why. What matters here is only that
+    /api/ is proxied to the api service on port 8000.
+    """
     assert "location /api/" in NGINX_CONF
-    assert "proxy_pass http://api:8000" in NGINX_CONF
+    assert "set $api_upstream http://api:8000;" in NGINX_CONF
+    assert "proxy_pass $api_upstream$request_uri;" in NGINX_CONF
 
 
 def test_nginx_forwards_the_client_ip_for_rate_limiting() -> None:

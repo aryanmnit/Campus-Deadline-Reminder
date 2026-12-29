@@ -12,7 +12,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-campus}
       POSTGRES_DB: ${POSTGRES_DB:-campus}
     ports:
-      - "5432:5432"
+      # Loopback only. The tests connect over localhost, and on a public VM the
+      # database must never be reachable from outside the host.
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -91,7 +93,9 @@ services:
       context: ..
       dockerfile: infra/Dockerfile.web
     ports:
-      - "8080:80"
+      # Loopback only. In production Caddy reaches this over the compose
+      # network and is the sole holder of the public ports.
+      - "127.0.0.1:8080:80"
     depends_on:
       - api
     restart: unless-stopped

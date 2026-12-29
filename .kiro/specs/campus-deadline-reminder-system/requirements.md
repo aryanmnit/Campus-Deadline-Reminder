@@ -533,6 +533,38 @@ All timestamps are stored as `timestamptz` in UTC, returned by the API as ISO-86
 
 25.14 THE system SHALL NOT invalidate existing sessions on a password reset, and SHALL document that limitation alongside the absence of session revocation.
 
+### Requirement 26: Production deployment
+
+**User Story:** As the author, I want the system running on a free always-on host with a valid certificate, so that classmates can actually use it and the resume line refers to something live.
+
+#### Acceptance Criteria
+
+26.1 THE system SHALL build every image for `linux/arm64`, and THE repository SHALL contain a check that every pinned runtime dependency resolves to an ARM64 wheel.
+
+26.2 THE production stack SHALL place a TLS terminator in front of the existing nginx container, SHALL obtain and renew certificates automatically, and SHALL publish only ports 80 and 443 to the public internet.
+
+26.3 THE production stack SHALL NOT publish the PostgreSQL port or the API port beyond the host loopback interface.
+
+26.4 THE nginx container SHALL resolve the API container's address at request time rather than once at startup, so that recreating the API container does not require restarting nginx.
+
+26.5 WHERE `ENVIRONMENT` is `production`, THE API and THE worker SHALL refuse to start when `MAILER_BACKEND` is `fake`.
+
+26.6 WHERE `ENVIRONMENT` is `production`, THE system SHALL set `COOKIE_SECURE` to true.
+
+26.7 THE production stack SHALL run exactly one worker replica.
+
+26.8 THE system SHALL apply migrations as an explicit deployment step that completes before the API and worker start, and never from application startup.
+
+26.9 THE repository SHALL provide a deployment command that pulls, builds, migrates and restarts in that order.
+
+26.10 THE system SHALL take a nightly `pg_dump` to local disk and SHALL document the restore command.
+
+26.11 THE README SHALL document VM creation, the ingress rules required in both the cloud security list and the host firewall, DNS setup, the first deploy, seeding the admin, backup and restore, and rollback.
+
+26.12 THE README SHALL list every secret the operator must supply, with a command to generate those that are random, and THE repository SHALL contain no secret value.
+
+26.13 THE README SHALL provide a smoke-test checklist to run against the live HTTPS URL.
+
 ## Out of Scope (Version 1)
 
 The following are deliberately excluded and recorded here so their absence is not read as an oversight:

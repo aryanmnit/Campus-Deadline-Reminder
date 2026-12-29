@@ -1,0 +1,48 @@
+# Caddy terminates TLS and forwards everything to the nginx container, which
+# keeps its existing job: serve the React bundle and proxy /api/* to the API.
+#
+# Caddy obtains and renews Let's Encrypt certificates on its own. Nothing here
+# needs a cron job or a certbot hook.
+
+{
+	email {$ACME_EMAIL}
+
+	# Uncomment to test against the staging CA first. Let's Encrypt rate-limits
+	# five failures per account per hostname per hour, which is easy to hit
+	# while DNS is still propagating.
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	# One upstream: the whole app, API included, behind a single origin. Caddy
+	# re-resolves `web` through Docker's DNS on each dial, so recreating the web
+	# container does not need Caddy restarted.
+	reverse_proxy web:80 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+		header_up Host {host}
+	}
+
+	header {
+		# TLS is now the only way in, so tell browsers to remember that. Drop
+		# `preload` unless you intend to submit the domain to the HSTS list;
+		# on a DuckDNS subdomain you cannot, since the parent owns the policy.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		# The bundle loads no third-party script, style, font or frame.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	log {
+		output file /data/access.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+		format json
+	}
+}

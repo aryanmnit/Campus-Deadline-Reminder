@@ -299,6 +299,34 @@ Phases are ordered so each one is independently runnable: at the end of every ph
 
 - [ ] 9.12 Checkpoint: a student requests a reset, follows the emailed link, sets a new password, is sent to sign-in rather than signed in automatically, and can then sign in with the new password and not the old one.
 
+### Phase 8 — Deployment to a single ARM64 VM
+
+- [ ] 8.1 Verify every pinned runtime dependency resolves to an ARM64 wheel, and add a test that fails if one ever does not. Report any x86-only wheel rather than falling back to a source build.
+  - _Requirements: 26.1_
+
+- [ ] 8.2 Fix the three known defects: give nginx a runtime resolver with a variable upstream so recreating the api container does not 502 until web restarts; fix the web healthcheck's connection-refused failure; and confirm the three Python services share one image tag so a partial rebuild cannot reproduce the divergent-migrate bug.
+  - _Requirements: 26.4_
+
+- [ ] 8.3 Add an `ENVIRONMENT` setting and make the API and worker refuse to start with the fake mailer when it is `production`.
+  - _Requirements: 26.5, 26.6_
+
+- [ ] 8.4 Bind the postgres and web host ports to the loopback interface in the base compose file, so nothing but the TLS terminator is reachable from outside the VM.
+  - _Requirements: 26.3_
+
+- [ ] 8.5 Write `infra/docker-compose.prod.yml` layering Caddy and the production overrides over the existing file, and `infra/Caddyfile`. One worker replica, explicit migration step, PostgreSQL tuned for the VM shape.
+  - _Requirements: 26.2, 26.7, 26.8_
+
+- [ ] 8.6 Write the deploy and backup scripts plus a Makefile: pull, build, migrate, restart in that order; a nightly `pg_dump` to local disk with retention; and a documented restore.
+  - _Requirements: 26.9, 26.10_
+
+- [ ] 8.7 Write the README deployment section: VM creation, the security-list and host-firewall rules, DNS, first deploy, seeding the admin, backup and restore, rollback, the secret table with generation commands, and the live smoke-test checklist.
+  - _Requirements: 26.11, 26.12, 26.13_
+
+- [ ] 8.8 Add a CI job that builds the images for `linux/arm64` under emulation, and tests asserting the production compose file's guarantees: no public database port, one worker replica, `COOKIE_SECURE` true, and the production mailer check.
+  - _Requirements: 26.1, 26.3, 26.5, 26.7_
+
+- [ ] 8.9 Checkpoint: `docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml config` validates, the ARM64 build succeeds in CI, and the runbook has been followed end to end on the VM by the operator.
+
 ## Task Dependency Graph
 
 ```json
@@ -353,7 +381,12 @@ Phases are ordered so each one is independently runnable: at the end of every ph
     { "id": 46, "tasks": ["9.8", "9.9"] },
     { "id": 47, "tasks": ["9.10"] },
     { "id": 48, "tasks": ["9.11"] },
-    { "id": 49, "tasks": ["9.12"] }
+    { "id": 49, "tasks": ["9.12"] },
+    { "id": 50, "tasks": ["8.1", "8.2", "8.3", "8.4"] },
+    { "id": 51, "tasks": ["8.5"] },
+    { "id": 52, "tasks": ["8.6"] },
+    { "id": 53, "tasks": ["8.7", "8.8"] },
+    { "id": 54, "tasks": ["8.9"] }
   ]
 }
 ```

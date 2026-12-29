@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     #: Public origin used to build verification and unsubscribe links.
     app_base_url: str = "http://localhost:8080"
 
+    # --- Deployment -------------------------------------------------------
+    #: "development" or "production". Production tightens the startup checks.
+    environment: Literal["development", "production"] = "development"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
     @field_validator(*_BLANK_DEFAULTS, mode="before")
     @classmethod
     def _blank_means_default(cls, value: Any, info: Any) -> Any:
@@ -142,6 +150,28 @@ def validate_runtime_config(settings: Settings) -> None:
             "MAILER_BACKEND=brevo requires BREVO_API_KEY. Set it, or use "
             "MAILER_BACKEND=fake for local development and tests."
         )
+
+    if settings.is_production:
+        # The fake mailer silently discards everything. In production that
+        # looks exactly like a working system that delivers nothing, which is
+        # the worst possible failure for a reminder service.
+        if settings.mailer_backend == "fake":
+            raise ConfigError(
+                "ENVIRONMENT=production refuses MAILER_BACKEND=fake: the fake "
+                "mailer discards every message. Set MAILER_BACKEND=brevo and "
+                "BREVO_API_KEY."
+            )
+        if not settings.cookie_secure:
+            raise ConfigError(
+                "ENVIRONMENT=production requires COOKIE_SECURE=true. TLS is "
+                "terminated by Caddy, so the session cookie must be Secure."
+            )
+        if settings.app_base_url.startswith("http://"):
+            raise ConfigError(
+                f"ENVIRONMENT=production requires an https APP_BASE_URL; got "
+                f"{settings.app_base_url!r}. Verification and unsubscribe links "
+                f"are built from it."
+            )
 
 
 @lru_cache(maxsize=1)

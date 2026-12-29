@@ -19,5 +19,9 @@ COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
 
-HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
-    CMD wget --quiet --tries=1 --spider http://localhost/ || exit 1
+# 127.0.0.1, not localhost: in this image localhost resolves to ::1 first, and
+# nginx listens on 0.0.0.0:80 only, so the probe got connection refused against
+# the IPv6 loopback while the server was perfectly healthy. start-period covers
+# the second or so before nginx binds.
+HEALTHCHECK --interval=10s --timeout=3s --retries=5 --start-period=10s \
+    CMD wget --quiet --tries=1 --spider http://127.0.0.1:80/ || exit 1
