@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from api.config import Settings
 from api.mailer.fake import FakeMailer
 from api.timeutil import now_utc
-from tests.factories import make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_deadline, make_student
 from worker.claim import claim_batch
 from worker.loop import Worker
 from worker.send import Outcome
@@ -29,9 +29,7 @@ DUE_SQL = text(
 
 
 async def _reset(session: AsyncSession) -> None:
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
 

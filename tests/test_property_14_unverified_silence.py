@@ -20,7 +20,7 @@ from api.config import Settings
 from api.fanout import backfill_student, fan_out_deadline
 from api.mailer.fake import FakeMailer
 from api.timeutil import now_utc
-from tests.factories import make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_deadline, make_student
 from worker.loop import Worker
 
 #: Subjects the system is permitted to send an unverified address.
@@ -33,13 +33,7 @@ operations = st.sampled_from(["create_deadline", "fan_out", "backfill", "run_wor
 
 
 async def _reset(session: AsyncSession) -> None:
-    await session.execute(
-        text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, "
-            "password_reset_tokens, rate_limit_events, deadlines, users "
-            "RESTART IDENTITY CASCADE"
-        )
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
 
@@ -130,13 +124,7 @@ async def test_signup_mail_is_the_only_mail_an_unverified_address_receives(
     client: AsyncClient, committing_session: AsyncSession, mailer: FakeMailer
 ) -> None:
     """The permitted exception, stated explicitly."""
-    await committing_session.execute(
-        text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, "
-            "password_reset_tokens, rate_limit_events, deadlines, users "
-            "RESTART IDENTITY CASCADE"
-        )
-    )
+    await committing_session.execute(TRUNCATE_ALL)
     await committing_session.commit()
 
     response = await client.post(
@@ -166,13 +154,7 @@ async def test_verifying_then_backfilling_does_deliver(
 
     Without this the property above could pass by never sending anything.
     """
-    await committing_session.execute(
-        text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, "
-            "password_reset_tokens, rate_limit_events, deadlines, users "
-            "RESTART IDENTITY CASCADE"
-        )
-    )
+    await committing_session.execute(TRUNCATE_ALL)
     await committing_session.commit()
 
     user_id = await make_student(

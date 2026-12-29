@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from api.timeutil import now_utc
-from tests.factories import make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_deadline, make_student
 from worker.claim import claim_batch
 
 
@@ -52,9 +52,7 @@ async def test_claim_matches_the_reference_predicate_and_prefix(
     batch_size: int,
 ) -> None:
     session = truncated_db
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
     user_id = await make_student(session, email="claim@example.com")
@@ -120,9 +118,7 @@ async def test_the_batch_never_exceeds_its_bound(
     batch_size: int,
 ) -> None:
     session = truncated_db
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
     user_id = await make_student(session, email="bound@example.com")
@@ -161,9 +157,7 @@ async def test_a_lapsed_lease_is_reclaimable_and_a_live_one_is_not(
 ) -> None:
     """The two halves of Requirement 14.3's second branch."""
     session = truncated_db
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
     user_id = await make_student(session, email="lease@example.com")

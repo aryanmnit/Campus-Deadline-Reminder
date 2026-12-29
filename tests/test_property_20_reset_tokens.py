@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.constants import PASSWORD_RESET_TOKEN_TTL_HOURS
 from api.security import generate_password_reset_token, hash_password_reset_token
 from api.timeutil import now_utc
-from tests.factories import make_student
+from tests.factories import TRUNCATE_ALL, make_student
 
 NEW_PASSWORD = "a-brand-new-passphrase"
 
@@ -68,13 +68,7 @@ async def test_confirmation_succeeds_only_inside_the_one_hour_window(
     client: AsyncClient, committing_session: AsyncSession, offset_minutes: int
 ) -> None:
     """The token is valid exactly while `now` precedes `expires_at`."""
-    await committing_session.execute(
-        text(
-            "TRUNCATE delivery_logs, reminders, password_reset_tokens, "
-            "verification_tokens, rate_limit_events, deadlines, users "
-            "RESTART IDENTITY CASCADE"
-        )
-    )
+    await committing_session.execute(TRUNCATE_ALL)
     await committing_session.commit()
 
     user_id = await make_student(committing_session, email="window@example.com")
@@ -115,13 +109,7 @@ def test_the_window_is_one_hour() -> None:
 async def test_no_sequence_of_confirmations_succeeds_twice(
     client: AsyncClient, committing_session: AsyncSession, attempts: int
 ) -> None:
-    await committing_session.execute(
-        text(
-            "TRUNCATE delivery_logs, reminders, password_reset_tokens, "
-            "verification_tokens, rate_limit_events, deadlines, users "
-            "RESTART IDENTITY CASCADE"
-        )
-    )
+    await committing_session.execute(TRUNCATE_ALL)
     await committing_session.commit()
 
     user_id = await make_student(committing_session, email="once@example.com")

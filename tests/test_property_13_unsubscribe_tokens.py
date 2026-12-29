@@ -23,7 +23,7 @@ from api.security import (
     verify_unsubscribe_token,
 )
 from api.timeutil import now_utc
-from tests.factories import make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_deadline, make_student
 
 SECRET = "unsubscribe-secret-for-properties"
 user_ids = st.integers(min_value=1, max_value=2**40)
@@ -127,9 +127,7 @@ async def test_unsubscribe_is_idempotent_over_repeated_clicks(
     test_settings: Settings,
     clicks: int,
 ) -> None:
-    await committing_session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await committing_session.execute(TRUNCATE_ALL)
     await committing_session.commit()
 
     user_id = await make_student(committing_session, email="idem@example.com")
@@ -170,9 +168,7 @@ async def test_unsubscribe_cancels_queued_reminders_not_just_future_ones(
     client: AsyncClient, committing_session: AsyncSession, test_settings: Settings
 ) -> None:
     """Requirement 13.3: a click stops mail already queued for tonight."""
-    await committing_session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await committing_session.execute(TRUNCATE_ALL)
     await committing_session.commit()
 
     user_id = await make_student(committing_session, email="queued@example.com")

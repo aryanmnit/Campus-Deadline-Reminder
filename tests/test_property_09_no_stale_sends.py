@@ -21,7 +21,7 @@ from api.config import Settings
 from api.fanout import cancel_unsent_for_deadline, fan_out_deadline
 from api.mailer.fake import FakeMailer
 from api.timeutil import now_utc
-from tests.factories import make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_deadline, make_student
 from worker.loop import Worker
 
 #: The operations an admin or a worker can interleave.
@@ -29,9 +29,7 @@ operations = st.sampled_from(["move_date", "cancel_deadline", "run_worker", "bac
 
 
 async def _reset(session: AsyncSession) -> None:
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
 

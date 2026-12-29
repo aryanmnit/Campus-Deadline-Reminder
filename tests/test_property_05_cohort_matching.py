@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.fanout import backfill_student, fan_out_deadline
 from api.timeutil import now_utc
-from tests.factories import make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_deadline, make_student
 from tests.strategies import deadline_cohorts, student_records
 
 
@@ -54,9 +54,7 @@ async def test_fan_out_selects_exactly_the_reference_set(
     cohort: dict[str, object],
 ) -> None:
     session = truncated_db
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
     expected: set[int] = set()
@@ -128,9 +126,7 @@ async def test_backfill_selects_the_same_set_from_the_other_direction(
     """Fan-out asks "does this student match the deadline"; backfill asks "does
     this deadline admit this student". Both must reduce to the same relation."""
     session = truncated_db
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
     due_at = now_utc() + timedelta(days=30)

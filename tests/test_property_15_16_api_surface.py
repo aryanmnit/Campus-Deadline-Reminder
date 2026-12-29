@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.constants import LIST_LIMIT
 from api.timeutil import now_utc
-from tests.factories import make_admin, make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_admin, make_deadline, make_student
 
 #: (method, path) pairs the design marks admin-only.
 ADMIN_ONLY_ROUTES = [
@@ -179,12 +179,7 @@ async def test_student_list_is_ordered_for_any_population(
     # cleared too; it is keyed on email and IP, both constant here. Capped at 20
     # examples because every example costs an HTTP round trip and a bcrypt
     # verify - the ordering relation does not need 200 draws to be convincing.
-    await committing_session.execute(
-        text(
-            "TRUNCATE delivery_logs, reminders, deadlines, rate_limit_events, users "
-            "RESTART IDENTITY CASCADE"
-        )
-    )
+    await committing_session.execute(TRUNCATE_ALL)
     await committing_session.commit()
 
     await make_student(committing_session, email="ordered@example.com")

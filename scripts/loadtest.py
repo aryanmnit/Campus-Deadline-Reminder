@@ -65,14 +65,18 @@ class Counts:
         return self.lost == 0 and self.duplicated == 0
 
 
+#: Same order the test suite uses. TRUNCATE locks each table in the order given
+#: and CASCADE pulls in anything referencing them, so two sessions truncating in
+#: different orders deadlock. The harness does not import from tests/, so the
+#: order is restated here rather than shared.
+TRUNCATE_ALL = text(
+    "TRUNCATE delivery_logs, reminders, verification_tokens, password_reset_tokens, "
+    "rate_limit_events, deadlines, users RESTART IDENTITY CASCADE"
+)
+
+
 async def reset(session: AsyncSession) -> None:
-    await session.execute(
-        text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, "
-            "password_reset_tokens, rate_limit_events, deadlines, users "
-            "RESTART IDENTITY CASCADE"
-        )
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
 

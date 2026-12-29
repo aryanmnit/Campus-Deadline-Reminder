@@ -16,6 +16,44 @@ from api.timeutil import now_utc
 TEST_COST = 4
 DEFAULT_PASSWORD = "correct-horse-battery"
 
+#: The one canonical truncation order, used by every fixture and test.
+#:
+#: TRUNCATE takes an AccessExclusiveLock on each table in the order listed, and
+#: CASCADE pulls in anything referencing them. Two sessions truncating the same
+#: tables in different orders deadlock, which is exactly what happened when
+#: password_reset_tokens was added to some lists and reached only by cascade in
+#: others. Ordering is therefore defined here and nowhere else.
+ALL_TABLES = (
+    "delivery_logs",
+    "reminders",
+    "verification_tokens",
+    "password_reset_tokens",
+    "rate_limit_events",
+    "deadlines",
+    "users",
+)
+
+#: Arbitrary, shared by every truncating session in the suite.
+_TRUNCATE_LOCK_ID = 8_724_301
+
+#: The advisory lock serialises truncation across connections.
+#:
+#: Several fixtures hold their own connection at once - the app's request
+#: sessions, `committing_session`, `truncated_db` - and a consistent table order
+#: alone is not enough when one of them is mid-transaction while another starts
+#: truncating. The lock is transaction-scoped, so it is released by the commit
+#: that follows and never leaks.
+TRUNCATE_ALL = text(
+    f"SELECT pg_advisory_xact_lock({_TRUNCATE_LOCK_ID}); "
+    f"TRUNCATE {', '.join(ALL_TABLES)} RESTART IDENTITY CASCADE"
+)
+
+
+async def reset_database(session: AsyncSession) -> None:
+    """Empty every table in the canonical order and commit."""
+    await session.execute(TRUNCATE_ALL)
+    await session.commit()
+
 
 async def make_student(
     session: AsyncSession,

@@ -21,15 +21,13 @@ from api.config import Settings
 from api.constants import MAX_SEND_FAILURES, RETRY_INTERVALS_MINUTES
 from api.mailer.fake import FakeMailer
 from api.timeutil import now_utc
-from tests.factories import make_deadline, make_student
+from tests.factories import TRUNCATE_ALL, make_deadline, make_student
 from worker.loop import Worker
 from worker.send import Outcome
 
 
 async def _reset(session: AsyncSession) -> None:
-    await session.execute(
-        text("TRUNCATE delivery_logs, reminders, deadlines, users RESTART IDENTITY CASCADE")
-    )
+    await session.execute(TRUNCATE_ALL)
     await session.commit()
 
 

@@ -15,7 +15,6 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from hypothesis import HealthCheck, settings
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -184,11 +183,7 @@ async def truncated_db(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     Truncates every domain table before and after, since nothing is rolled back.
     """
     factory = create_session_factory(engine)
-    statement = text(
-        "TRUNCATE delivery_logs, reminders, verification_tokens, "
-        "password_reset_tokens, rate_limit_events, deadlines, users "
-        "RESTART IDENTITY CASCADE"
-    )
+    statement = TRUNCATE_ALL
     async with factory() as session:
         await session.execute(statement)
         await session.commit()
@@ -207,10 +202,8 @@ def anyio_backend() -> str:
 
 # --- Application fixtures ----------------------------------------------
 
-TRUNCATE_ALL = text(
-    "TRUNCATE delivery_logs, reminders, verification_tokens, "
-    "rate_limit_events, deadlines, users RESTART IDENTITY CASCADE"
-)
+# Re-exported for the fixtures below; the canonical order lives in factories.
+from tests.factories import TRUNCATE_ALL  # noqa: E402
 
 
 @pytest.fixture
