@@ -19,3 +19,9 @@ web/.vite/
 # Editors / OS
 .DS_Store
 Thumbs.db
+
+# Scratch output from diagnostic runs
+*.tmp
+conc*.txt
+pytest_*.txt
+phase*.txt
