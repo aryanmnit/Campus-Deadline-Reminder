@@ -179,6 +179,9 @@ jobs:
             echo "UNSUBSCRIBE_SECRET=ci-only-unsubscribe-secret-not-real"
             echo "MAILER_BACKEND=fake"
             echo "COOKIE_SECURE=false"
+            # Stated rather than inherited: this job exercises the development
+            # configuration, and production would refuse the fake mailer.
+            echo "ENVIRONMENT=development"
             echo "ADMIN_EMAIL=admin@campus.test"
             echo "ADMIN_PASSWORD=admin-ci-password"
           } >> .env
@@ -188,16 +191,48 @@ jobs:
 
       - name: Wait for the single origin to answer
         run: |
-          for attempt in $(seq 1 60); do
-            if curl -fsS http://localhost:8080/api/health > /dev/null; then
-              echo "api reachable through nginx"
+          set -uo pipefail
+          COMPOSE="docker compose -f infra/docker-compose.yml"
+
+          # A crashed service is reported immediately with its own logs. Curling
+          # a dead upstream sixty times takes two and a half minutes to say
+          # "502", which is a slow way to learn "ValidationError on ENVIRONMENT".
+          report_and_fail() {
+            echo "::error::$1"
+            for service in api worker migrate; do
+              echo "::group::$service logs"
+              $COMPOSE logs --tail 60 "$service" 2>&1 || true
+              echo "::endgroup::"
+            done
+            echo "::group::container status"
+            $COMPOSE ps -a
+            echo "::endgroup::"
+            exit 1
+          }
+
+          for attempt in $(seq 1 45); do
+            # Restart count, not container state. These services carry
+            # `restart: unless-stopped`, so a crash loop oscillates between
+            # "restarting" and "running" and is never observed as "exited" -
+            # polling for that status misses the failure entirely, and polling
+            # at the wrong moment reports a healthy "running".
+            for cid in $($COMPOSE ps -aq api worker); do
+              name="$(docker inspect --format '{{.Name}}' "$cid" | tr -d /)"
+              state="$(docker inspect --format '{{.State.Status}}' "$cid")"
+              restarts="$(docker inspect --format '{{.RestartCount}}' "$cid")"
+              if [ "$state" = "exited" ] || [ "${restarts:-0}" -ge 1 ]; then
+                report_and_fail "$name is not starting (status=$state restarts=$restarts)"
+              fi
+            done
+
+            if curl -fsS --max-time 5 http://localhost:8080/api/health > /dev/null 2>&1; then
+              echo "api reachable through nginx after $((attempt * 2))s"
               exit 0
             fi
             sleep 2
           done
-          echo "the stack did not come up in time"
-          docker compose -f infra/docker-compose.yml logs --tail 80
-          exit 1
+
+          report_and_fail "the stack did not answer within 90s"
 
       - name: Check the bundle and the proxy share one origin
         run: |

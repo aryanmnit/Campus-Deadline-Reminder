@@ -32,6 +32,9 @@ _BLANK_DEFAULTS = (
     "fake_mailer_delay_seconds",
     "app_base_url",
     "mail_from_name",
+    # Without this, `ENVIRONMENT=` in a committed .env skeleton reaches the
+    # Literal validator as "" and the application cannot boot at all.
+    "environment",
 )
 
 
@@ -85,6 +88,11 @@ class Settings(BaseSettings):
 
     # --- Deployment -------------------------------------------------------
     #: "development" or "production". Production tightens the startup checks.
+    #:
+    #: Development is the default because a fresh clone must boot. Production is
+    #: opted into explicitly; nothing infers it from the presence of a domain or
+    #: a certificate, because guessing wrong in either direction is worse than
+    #: being told.
     environment: Literal["development", "production"] = "development"
 
     @property
