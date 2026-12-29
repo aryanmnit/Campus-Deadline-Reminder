@@ -475,6 +475,64 @@ All timestamps are stored as `timestamptz` in UTC, returned by the API as ISO-86
 
 23.5 THE README SHALL cover setup, environment variables, architecture, the at-least-once caveat, the unsubscribe-secret rotation warning, the absence of token revocation, and a slot for measured numbers.
 
+### Requirement 24: Password visibility toggle
+
+**User Story:** As someone typing a password on a phone keyboard, I want to reveal what I have typed, so that I can correct a typo instead of guessing why sign-in failed.
+
+#### Acceptance Criteria
+
+24.1 THE web app SHALL provide one reusable password field component and SHALL use it on every page where a password is entered.
+
+24.2 THE password field SHALL render its reveal control inside the input's visual bounds, not beside the field.
+
+24.3 THE password field SHALL conceal the password by default.
+
+24.4 WHEN a user activates the reveal control, THE password field SHALL switch the input's type between `password` and `text`.
+
+24.5 THE reveal control SHALL be a `button` with `type="button"` and SHALL NOT submit the form that contains it.
+
+24.6 THE reveal control SHALL expose the accessible label "Show password" while concealed and "Hide password" while revealed, with `aria-pressed` reflecting the current state.
+
+24.7 WHEN the reveal state changes, THE password field SHALL NOT alter the input's value, its selection, or its validation state.
+
+24.8 THE password field SHALL NOT place focus on the reveal control automatically.
+
+24.9 THE web app SHALL NOT persist the revealed state across navigations; every mount SHALL start concealed.
+
+### Requirement 25: Password reset
+
+**User Story:** As a student who has forgotten my password, I want a link emailed to me that lets me set a new one, so that I am not locked out of my deadlines permanently.
+
+#### Acceptance Criteria
+
+25.1 WHEN a client sends `POST /api/auth/password-reset/request` with an email address, THE API SHALL respond `202 Accepted` with a body and status identical whether or not that address belongs to a user.
+
+25.2 THE API SHALL send a reset email only when the submitted address belongs to an existing user.
+
+25.3 WHEN THE API issues a reset token, THE API SHALL generate at least 32 random bytes rendered URL-safe, SHALL store only its SHA-256 hash, and SHALL set its expiry one hour after issue.
+
+25.4 THE system SHALL store password reset tokens in a table separate from verification tokens, created by a new migration rather than an edit to the initial one.
+
+25.5 WHEN a client sends `POST /api/auth/password-reset/confirm` with an unexpired, unused token and a new password, THE API SHALL apply the same password bounds as signup, SHALL store a bcrypt hash produced at `BCRYPT_COST`, and SHALL respond `200`.
+
+25.6 WHEN a reset is confirmed, THE API SHALL mark that token used and SHALL invalidate every other outstanding reset token for the same user, in one transaction.
+
+25.7 IF a reset token is expired, already used, or unknown, THEN THE API SHALL respond `400` with a reason distinguishing expired from invalid, and SHALL change no password.
+
+25.8 WHEN a reset is confirmed for a user whose `email_verified` is `false`, THE API SHALL set it to `true` and SHALL run the Requirement 11 backfill, because completing a reset proves control of the inbox.
+
+25.9 THE API SHALL NOT establish a session on a successful reset, and THE web app SHALL direct the user to `/login`.
+
+25.10 IF more than 3 reset requests occur for the same email within 1 hour, or more than 5 from the same client IP within 1 hour, THEN THE API SHALL respond `429` with a `Retry-After` header and a body that does not reveal whether the account exists.
+
+25.11 THE reset email SHALL state that the link expires in one hour and that the message can be ignored if the recipient did not request it.
+
+25.12 THE web app SHALL provide `/forgot-password`, which SHALL show a confirmation that does not reveal whether the address is registered, and `/reset-password/:token`, which SHALL validate the password bounds in the form and SHALL distinguish expired from invalid tokens.
+
+25.13 THE web app SHALL present a "Forgot password?" link on the sign-in page, below the submit control.
+
+25.14 THE system SHALL NOT invalidate existing sessions on a password reset, and SHALL document that limitation alongside the absence of session revocation.
+
 ## Out of Scope (Version 1)
 
 The following are deliberately excluded and recorded here so their absence is not read as an oversight:
@@ -483,7 +541,7 @@ The following are deliberately excluded and recorded here so their absence is no
 - **Deadline reactivation after cancel.** Cancellation is terminal; re-creating a deadline replaces it.
 - **Pagination on list endpoints.** Both list endpoints apply a hard `LIMIT 200` instead.
 - **An SMTP mailer implementation.** The interface admits one, but only the Brevo client ships.
-- **Token revocation and refresh tokens.** No server-side session table and no revocation list; a stolen cookie stays valid until its TTL expires.
+- **Token revocation and refresh tokens.** No server-side session table and no revocation list; a stolen cookie stays valid until its TTL expires. A password reset therefore does not sign other sessions out either.
 - **Student email-address changes.** These would require re-verification flow.
 - **Admin student directory and CSV export.** Student contact details appear only in the reminder failure view.
 - **Automatic date extraction from notices, a mobile app, and WhatsApp delivery.** Excluded by the brief itself.

@@ -115,6 +115,30 @@ async def send_reminder_email(
     )
 
 
+async def send_password_reset_email(
+    mailer: Mailer,
+    *,
+    to: str,
+    name: str,
+    token: str,
+    expires_at: datetime,
+    base_url: str,
+) -> None:
+    """Send a one-hour, single-use password reset link."""
+    html, text = render(
+        "password_reset",
+        name=name,
+        reset_url=f"{base_url.rstrip('/')}/reset-password/{token}",
+        expires_at_ist=format_ist(expires_at),
+    )
+    await mailer.send(
+        to=to,
+        subject="Reset your campus deadline reminder password",
+        html=html,
+        text=text,
+    )
+
+
 async def send_signup_notice_email(mailer: Mailer, *, to: str, name: str, base_url: str) -> None:
     """Sent when someone tries to sign up with an address that already exists.
 

@@ -153,6 +153,7 @@ each variable with an empty value.
 | `JWT_SECRET` | — | Signs session cookies. Required. |
 | `UNSUBSCRIBE_SECRET` | — | Signs unsubscribe tokens. Required. See the warning below. |
 | `SESSION_TTL_SECONDS` | `604800` | Drives both the JWT `exp` and the cookie `Max-Age`. |
+| `FAKE_MAILER_DELAY_SECONDS` | `0.0` | Artificial send delay; used only by tests. |
 | `BCRYPT_COST` | `12` | Tests use 4. |
 | `COOKIE_SECURE` | `true` | Set false only for plain-HTTP local development. |
 | `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated allowlist; empty accepts any address. |
@@ -200,6 +201,13 @@ accept both the old and new secret for as long as old mail might still be opened
 **No session revocation.** There is no server-side session table and no refresh token,
 so a stolen cookie stays valid until `SESSION_TTL_SECONDS` elapses. Logout clears the
 browser's copy only.
+
+**A password reset does not sign other sessions out.** This follows from the same
+absence of a session table: changing the password invalidates no cookie already issued,
+so a session opened before the reset keeps working until its TTL expires. If the reset
+was prompted by a suspected compromise, the honest advice today is to wait out
+`SESSION_TTL_SECONDS`. Fixing it properly needs a server-side session store or a
+per-user token epoch checked on every request.
 
 **The admin reminder view shows student email addresses.** That is deliberate: the
 admin's job on a failed reminder is to check the address or contact the student, and a

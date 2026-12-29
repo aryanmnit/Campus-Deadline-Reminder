@@ -36,6 +36,14 @@ def verification_resend_key(email: str) -> str:
     return f"verify-resend:{email}"
 
 
+def password_reset_email_key(email: str) -> str:
+    return f"password-reset-email:{email}"
+
+
+def password_reset_ip_key(client_ip: str) -> str:
+    return f"password-reset-ip:{client_ip}"
+
+
 async def _check_and_record(
     session: AsyncSession,
     *,

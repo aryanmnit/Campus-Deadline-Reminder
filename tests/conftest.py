@@ -186,7 +186,8 @@ async def truncated_db(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     factory = create_session_factory(engine)
     statement = text(
         "TRUNCATE delivery_logs, reminders, verification_tokens, "
-        "rate_limit_events, deadlines, users RESTART IDENTITY CASCADE"
+        "password_reset_tokens, rate_limit_events, deadlines, users "
+        "RESTART IDENTITY CASCADE"
     )
     async with factory() as session:
         await session.execute(statement)

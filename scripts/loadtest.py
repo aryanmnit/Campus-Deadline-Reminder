@@ -68,8 +68,9 @@ class Counts:
 async def reset(session: AsyncSession) -> None:
     await session.execute(
         text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, rate_limit_events, "
-            "deadlines, users RESTART IDENTITY CASCADE"
+            "TRUNCATE delivery_logs, reminders, verification_tokens, "
+            "password_reset_tokens, rate_limit_events, deadlines, users "
+            "RESTART IDENTITY CASCADE"
         )
     )
     await session.commit()

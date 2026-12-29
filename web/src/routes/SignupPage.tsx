@@ -7,6 +7,7 @@ import { BRANCHES, STUDY_YEARS } from '../api/types';
 import type { Branch, StudyYear } from '../api/types';
 import { ErrorBanner, SuccessBanner } from '../components/Feedback';
 import { Field, fieldAria } from '../components/Field';
+import { PasswordField } from '../components/PasswordField';
 
 /** Mirrors the server's bounds so the form can answer before a round trip.
  *  The server remains the authority; this only saves the user a wait. */
@@ -188,20 +189,15 @@ export function SignupPage(): JSX.Element {
           </select>
         </Field>
 
-        <Field
+        <PasswordField
           id="password"
           label="Password"
+          value={password}
+          onChange={setPassword}
           error={errors.password}
           hint={`At least ${PASSWORD_MIN_CHARS} characters.`}
-        >
-          <input
-            {...fieldAria('password', errors.password, 'At least 10 characters.')}
-            type="password"
-            value={password}
-            autoComplete="new-password"
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </Field>
+          autoComplete="new-password"
+        />
 
         <div className={`field field--checkbox${errors.consent ? ' field--invalid' : ''}`}>
           <label htmlFor="consent">

@@ -99,6 +99,17 @@ class TokenRequest(_Base):
     token: str = Field(min_length=1, max_length=512)
 
 
+class PasswordResetConfirm(_Base):
+    """A reset token and the password to set with it.
+
+    The password bounds are enforced by the same validator signup uses, so the
+    two paths cannot drift apart.
+    """
+
+    token: str = Field(min_length=1, max_length=512)
+    password: str
+
+
 class SubscriptionRequest(_Base):
     subscribed: bool
 

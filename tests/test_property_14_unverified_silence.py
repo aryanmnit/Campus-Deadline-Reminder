@@ -35,8 +35,9 @@ operations = st.sampled_from(["create_deadline", "fan_out", "backfill", "run_wor
 async def _reset(session: AsyncSession) -> None:
     await session.execute(
         text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, rate_limit_events, "
-            "deadlines, users RESTART IDENTITY CASCADE"
+            "TRUNCATE delivery_logs, reminders, verification_tokens, "
+            "password_reset_tokens, rate_limit_events, deadlines, users "
+            "RESTART IDENTITY CASCADE"
         )
     )
     await session.commit()
@@ -131,8 +132,9 @@ async def test_signup_mail_is_the_only_mail_an_unverified_address_receives(
     """The permitted exception, stated explicitly."""
     await committing_session.execute(
         text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, rate_limit_events, "
-            "deadlines, users RESTART IDENTITY CASCADE"
+            "TRUNCATE delivery_logs, reminders, verification_tokens, "
+            "password_reset_tokens, rate_limit_events, deadlines, users "
+            "RESTART IDENTITY CASCADE"
         )
     )
     await committing_session.commit()
@@ -166,8 +168,9 @@ async def test_verifying_then_backfilling_does_deliver(
     """
     await committing_session.execute(
         text(
-            "TRUNCATE delivery_logs, reminders, verification_tokens, rate_limit_events, "
-            "deadlines, users RESTART IDENTITY CASCADE"
+            "TRUNCATE delivery_logs, reminders, verification_tokens, "
+            "password_reset_tokens, rate_limit_events, deadlines, users "
+            "RESTART IDENTITY CASCADE"
         )
     )
     await committing_session.commit()

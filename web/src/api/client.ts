@@ -134,6 +134,17 @@ export const updateProfile = (payload: StudentUpdateRequest): Promise<Me> =>
 export const verifyEmail = (token: string): Promise<MessageResponse> =>
   request<MessageResponse>('POST', '/api/verification/verify', { token });
 
+// --- Password reset -----------------------------------------------------
+
+export const requestPasswordReset = (email: string): Promise<MessageResponse> =>
+  request<MessageResponse>('POST', '/api/auth/password-reset/request', { email });
+
+export const confirmPasswordReset = (
+  token: string,
+  password: string,
+): Promise<MessageResponse> =>
+  request<MessageResponse>('POST', '/api/auth/password-reset/confirm', { token, password });
+
 export const resendVerification = (email: string): Promise<MessageResponse> =>
   request<MessageResponse>('POST', '/api/verification/resend', { email });
 

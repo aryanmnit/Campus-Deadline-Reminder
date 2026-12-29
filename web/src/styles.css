@@ -154,6 +154,42 @@ body {
   color: var(--danger);
 }
 
+/* The reveal control sits inside the input's bounds, so the field reads as one
+   control rather than an input with a button stuck beside it. */
+.password-field__control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field__control input {
+  /* Room for the toggle, so a long password never slides under it. */
+  padding-right: 72px !important;
+}
+
+.password-field__toggle {
+  position: absolute;
+  right: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.password-field__toggle:hover {
+  background: var(--bg);
+}
+
+.password-field__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .field--checkbox {
   margin-bottom: 20px;
 }

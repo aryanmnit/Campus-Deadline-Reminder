@@ -190,3 +190,20 @@ def generate_verification_token() -> tuple[str, str]:
 
 def hash_verification_token(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+# --- Password reset tokens ----------------------------------------------
+#
+# Same construction as a verification token, kept as distinct functions so the
+# two can never be used interchangeably. A reset token can change a credential;
+# a confirmation link cannot.
+
+
+def generate_password_reset_token() -> tuple[str, str]:
+    """Return ``(raw_token, token_hash)`` for a password reset."""
+    raw = secrets.token_urlsafe(32)
+    return raw, hash_password_reset_token(raw)
+
+
+def hash_password_reset_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

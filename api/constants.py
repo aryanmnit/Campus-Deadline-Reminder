@@ -76,6 +76,10 @@ PASSWORD_MAX_BYTES: Final[int] = 72
 
 VERIFICATION_TOKEN_TTL_HOURS: Final[int] = 24
 
+#: Shorter than the verification window on purpose: a reset token can change a
+#: credential, so it is a higher-privilege secret with a smaller blast radius.
+PASSWORD_RESET_TOKEN_TTL_HOURS: Final[int] = 1
+
 # --- Read limits --------------------------------------------------------
 
 #: Hard row cap on every list endpoint, in place of pagination.
@@ -86,6 +90,8 @@ LIST_LIMIT: Final[int] = 200
 RATE_LIMIT_LOGIN: Final[tuple[int, int]] = (10, 15 * 60)
 RATE_LIMIT_SIGNUP: Final[tuple[int, int]] = (5, 60 * 60)
 RATE_LIMIT_VERIFICATION_RESEND: Final[tuple[int, int]] = (3, 60 * 60)
+RATE_LIMIT_PASSWORD_RESET_EMAIL: Final[tuple[int, int]] = (3, 60 * 60)
+RATE_LIMIT_PASSWORD_RESET_IP: Final[tuple[int, int]] = (5, 60 * 60)
 
 #: Rate-limit events older than this are pruned by the worker loop.
 RATE_LIMIT_RETENTION_HOURS: Final[int] = 24

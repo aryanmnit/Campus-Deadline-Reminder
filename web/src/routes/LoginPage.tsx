@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, login } from '../api/client';
 import { ErrorBanner } from '../components/Feedback';
 import { Field, fieldAria } from '../components/Field';
+import { PasswordField } from '../components/PasswordField';
 import { useSession } from '../session';
 
 export function LoginPage(): JSX.Element {
@@ -69,20 +70,22 @@ export function LoginPage(): JSX.Element {
           />
         </Field>
 
-        <Field id="password" label="Password">
-          <input
-            {...fieldAria('password')}
-            type="password"
-            value={password}
-            autoComplete="current-password"
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </Field>
+        <PasswordField
+          id="password"
+          label="Password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="current-password"
+        />
 
         <button type="submit" className="button" disabled={submitting}>
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+
+      <p className="page__footnote">
+        <Link to="/forgot-password">Forgot password?</Link>
+      </p>
 
       <p className="page__footnote">
         No account yet? <Link to="/signup">Sign up</Link>.

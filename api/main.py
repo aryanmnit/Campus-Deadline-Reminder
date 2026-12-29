@@ -18,6 +18,7 @@ from api.mailer.fake import FakeMailer
 from api.routers import (
     auth,
     deadlines,
+    password_reset,
     reminders,
     students,
     subscription,
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None, mailer: Mailer | None = None) -
         app.state.mailer = mailer
 
     app.include_router(auth.router)
+    app.include_router(password_reset.router)
     app.include_router(students.router)
     app.include_router(verification.router)
     app.include_router(deadlines.router)

@@ -13,7 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.models import Base
 
 DOMAIN_TABLES = ("users", "deadlines", "reminders")
-APPEND_ONLY_TABLES = ("delivery_logs", "rate_limit_events", "verification_tokens")
+APPEND_ONLY_TABLES = (
+    "delivery_logs",
+    "rate_limit_events",
+    "verification_tokens",
+    "password_reset_tokens",
+)
 ALL_TABLES = (*DOMAIN_TABLES, *APPEND_ONLY_TABLES)
 
 

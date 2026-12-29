@@ -25,6 +25,10 @@ services:
   # Applies Alembic migrations, then exits. Migrations are an explicit step;
   # the API never creates schema from ORM metadata at runtime.
   migrate:
+    # One image tag for api, worker and migrate: they are built from the same
+    # Dockerfile, and separate tags let one go stale while the others are
+    # rebuilt - which is exactly how migration 0002 went missing once.
+    image: campus-deadline-reminder-app
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
@@ -40,6 +44,7 @@ services:
     restart: "no"
 
   api:
+    image: campus-deadline-reminder-app
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
@@ -60,6 +65,7 @@ services:
 
   # Scale with: docker compose -f infra/docker-compose.yml up -d --scale worker=3
   worker:
+    image: campus-deadline-reminder-app
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
@@ -92,5 +98,6 @@ services:
 
 volumes:
   postgres_data:
+
 
 

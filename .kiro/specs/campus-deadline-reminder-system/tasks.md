@@ -262,6 +262,43 @@ Phases are ordered so each one is independently runnable: at the end of every ph
 
 - [ ] 7.6 Checkpoint: a clean clone runs `docker compose up`, applies migrations, seeds the admin, serves the app on one origin, and passes the full suite in CI.
 
+### Phase 9 — Password visibility toggle and password reset
+
+- [ ] 9.1 Build `web/src/components/PasswordField.tsx`: the reveal control sits inside the input, starts concealed, is a `type="button"` that never submits, carries the accessible label "Show password" / "Hide password" with `aria-pressed`, never takes focus automatically, and never persists revealed state across mounts. Toggling changes only the input's `type`.
+  - _Requirements: 24.1-24.9_
+
+- [ ] 9.2 Write the Vitest test for `PasswordField`: toggling switches the input type between `password` and `text` and back, the accessible label changes with it, the value and validation state survive a toggle, and the control does not submit its form.
+  - _Requirements: 24.4, 24.6, 24.7_
+
+- [ ] 9.3 Adopt `PasswordField` on `/signup` and `/login`, replacing their bare password inputs, and add the "Forgot password?" link below the sign-in button.
+  - _Requirements: 24.1, 25.13_
+
+- [ ] 9.4 Add the `password_reset_tokens` table in a new Alembic migration `0002`, mirroring `verification_tokens` with a unique `token_hash` and a user index. Do not edit `0001`. Extend the ORM models and the schema-assertion test to cover it.
+  - _Requirements: 25.4, 21.1, 21.2, 21.8_
+
+- [ ] 9.5 Add reset-token helpers to `api/security.py` (32 random bytes, URL-safe, SHA-256 hash stored) and the Jinja2 HTML and text template pair stating the one-hour expiry and the ignore-if-not-you line.
+  - _Requirements: 25.3, 25.11_
+
+- [ ] 9.6 Implement `POST /api/auth/password-reset/request`: existence-neutral `202`, mail only for a real user, rate limited to 3 per hour per email and 5 per hour per client IP with `429` and `Retry-After`.
+  - _Requirements: 25.1, 25.2, 25.10_
+
+- [ ] 9.7 Implement `POST /api/auth/password-reset/confirm`: same password bounds as signup, bcrypt at `BCRYPT_COST`, marks the token used and invalidates every other outstanding token for that user in one transaction, `400` distinguishing expired from invalid, sets `email_verified` and runs the backfill when the account was unverified, and establishes no session.
+  - _Requirements: 25.5, 25.6, 25.7, 25.8, 25.9_
+
+- [ ] 9.8 Write the property test for Property 20: the stored hash never equals the token and always equals its SHA-256 digest, verification succeeds only inside the one-hour window, and no sequence of confirmations succeeds twice with one token.
+  - _Requirements: 25.3, 25.6, 25.7_
+
+- [ ] 9.9 Write the reset integration tests: full happy path; expired token rejected; a used token rejected on every repeat; a second request invalidating the first token; byte-identical responses for a registered and an unregistered address; `429` once the limit is spent; and a reset by an unverified user setting `email_verified` and backfilling reminders.
+  - _Requirements: 25.1, 25.6, 25.7, 25.8, 25.10_
+
+- [ ] 9.10 Build `/forgot-password` and `/reset-password/:token`, register both as public routes, and write the two frontend tests: the forgot form shows the generic confirmation, and the reset form blocks a password under 10 characters.
+  - _Requirements: 25.12_
+
+- [ ] 9.11 Add the reset limitation to the README's known limits beside the session-revocation note, and update the dependency-policy and README tests if any manifest or setting changed.
+  - _Requirements: 25.14, 23.5_
+
+- [ ] 9.12 Checkpoint: a student requests a reset, follows the emailed link, sets a new password, is sent to sign-in rather than signed in automatically, and can then sign in with the new password and not the old one.
+
 ## Task Dependency Graph
 
 ```json
@@ -308,7 +345,15 @@ Phases are ordered so each one is independently runnable: at the end of every ph
     { "id": 38, "tasks": ["7.1", "7.2", "7.4"] },
     { "id": 39, "tasks": ["7.3"] },
     { "id": 40, "tasks": ["7.5"] },
-    { "id": 41, "tasks": ["7.6"] }
+    { "id": 41, "tasks": ["7.6"] },
+    { "id": 42, "tasks": ["9.1", "9.4"] },
+    { "id": 43, "tasks": ["9.2", "9.3", "9.5"] },
+    { "id": 44, "tasks": ["9.6"] },
+    { "id": 45, "tasks": ["9.7"] },
+    { "id": 46, "tasks": ["9.8", "9.9"] },
+    { "id": 47, "tasks": ["9.10"] },
+    { "id": 48, "tasks": ["9.11"] },
+    { "id": 49, "tasks": ["9.12"] }
   ]
 }
 ```

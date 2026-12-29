@@ -4,7 +4,9 @@ import { RedirectIfSignedIn, RequireAdmin, RequireAuth } from './components/Guar
 import { AdminDeadlinesPage } from './routes/AdminDeadlinesPage';
 import { AdminRemindersPage } from './routes/AdminRemindersPage';
 import { DeadlinesPage } from './routes/DeadlinesPage';
+import { ForgotPasswordPage } from './routes/ForgotPasswordPage';
 import { LoginPage } from './routes/LoginPage';
+import { ResetPasswordPage } from './routes/ResetPasswordPage';
 import { SignupPage } from './routes/SignupPage';
 import { UnsubscribePage } from './routes/UnsubscribePage';
 import { VerifyPage } from './routes/VerifyPage';
@@ -103,8 +105,10 @@ export function App(): JSX.Element {
             </RequireAuth>
           }
         />
-        {/* Reached from an inbox, so both are public: the token is the proof. */}
+        {/* Reached from an inbox, so these are public: the token is the proof. */}
         <Route path="/verify/:token" element={<VerifyPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
         <Route path="/unsubscribe/:token" element={<UnsubscribePage />} />
         <Route
           path="/admin/deadlines"

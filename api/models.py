@@ -235,6 +235,27 @@ class VerificationToken(Base):
     __table_args__ = (Index("verification_tokens_user_idx", "user_id"),)
 
 
+class PasswordResetToken(Base):
+    """Single-use, one-hour password reset token, stored hashed.
+
+    Deliberately a separate table from :class:`VerificationToken` rather than a
+    `kind` column: the two have different lifetimes and different consequences,
+    and conflating them would invite a confirmation link being accepted where a
+    reset token is expected.
+    """
+
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = _pk()
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (Index("password_reset_tokens_user_idx", "user_id"),)
+
+
 class RateLimitEvent(Base):
     """Append-only rate-limit counter row. No ``updated_at`` by design.
 
