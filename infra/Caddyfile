@@ -3,7 +3,6 @@
 #
 # Caddy obtains and renews Let's Encrypt certificates on its own. Nothing here
 # needs a cron job or a certbot hook.
-
 {
 	email {$ACME_EMAIL}
 
@@ -42,8 +41,15 @@ http://:80 {
 	# tlsApp.HandleHTTPChallenge() ahead of the primary handler chain, under
 	# the comment "guarantee ACME HTTP challenges; handle them separately from
 	# any user-defined handlers".
+	#
+	# 308, not `permanent`. The Caddyfile's `permanent` means 301, and 301
+	# allows a client to rewrite a POST as a GET when it follows the
+	# redirect - so an http:// POST to /api/* would arrive as a GET and fail
+	# in a way that points nowhere near the cause. 308 carries the same
+	# "permanent" cache semantics but requires the method and body to be
+	# preserved, which is why Caddy's own automatic redirect uses it.
 	handle {
-		redir https://{$SITE_DOMAIN}{uri} permanent
+		redir https://{$SITE_DOMAIN}{uri} 308
 	}
 
 	# Excluded from the access log. The probe runs every 30s for the life of

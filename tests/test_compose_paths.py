@@ -101,11 +101,30 @@ def test_the_scanner_recognises_the_named_volumes() -> None:
 # --- The guarantee ------------------------------------------------------
 
 
+#: Path kinds that must exist on disk in a fresh clone.
+#:
+#: `env_file` is deliberately absent, and the distinction is the whole point of
+#: this test rather than an oversight. A missing bind-mount source, build
+#: context or dockerfile is a defect that Docker reports confusingly or not at
+#: all - it creates a missing bind-mount source as an **empty directory** and
+#: then complains about directories. A missing `.env` is the normal state of an
+#: unconfigured checkout: it is gitignored, so it exists on no fresh clone and
+#: in no CI job, and Compose simply reports the variables as unset.
+#:
+#: Asserting `.env` exists therefore fails everywhere except a configured
+#: developer machine, which is exactly how it failed on main. `env_file` is
+#: checked by `test_every_env_file_is_the_project_root_dotenv` instead, which
+#: constrains the declared value without requiring the file.
+MUST_EXIST_ON_DISK = frozenset({"context", "dockerfile", "volume"})
+
+
 @pytest.mark.parametrize("compose_file", COMPOSE_FILES, ids=lambda path: path.name)
 def test_every_relative_path_exists_from_the_repository_root(compose_file: Path) -> None:
     missing: list[str] = []
 
     for number, kind, value in relative_paths(compose_file):
+        if kind not in MUST_EXIST_ON_DISK:
+            continue
         resolved = REPO_ROOT / value
         if not resolved.exists():
             missing.append(f"{compose_file.name}:{number} {kind}: {value} -> {resolved}")
@@ -116,6 +135,56 @@ def test_every_relative_path_exists_from_the_repository_root(compose_file: Path)
         "bind-mount source as an empty directory rather than failing clearly:\n  "
         + "\n  ".join(missing)
     )
+
+
+def test_the_existence_check_covers_the_kinds_that_need_it() -> None:
+    """Guards the exemption above from being widened by accident."""
+    assert MUST_EXIST_ON_DISK == {"context", "dockerfile", "volume"}
+    assert "env_file" not in MUST_EXIST_ON_DISK
+
+
+@pytest.mark.parametrize("compose_file", COMPOSE_FILES, ids=lambda path: path.name)
+def test_every_env_file_is_the_project_root_dotenv(compose_file: Path) -> None:
+    """`.env` is gitignored, so assert the declared value, not the file.
+
+    The value still matters: `env_file` resolves from the project directory,
+    which `--project-directory` sets to the repository root, so `../.env` or
+    `infra/.env` would read the wrong file - or no file. What is committed and
+    must exist is the skeleton, `.env.example`.
+    """
+    declared = [
+        (number, value)
+        for number, kind, value in relative_paths(compose_file)
+        if kind == "env_file"
+    ]
+
+    offenders = [
+        f"{compose_file.name}:{number} env_file: {value}"
+        for number, value in declared
+        if value != ".env"
+    ]
+    assert offenders == [], (
+        "every env_file must be exactly '.env', resolved from the repository "
+        "root:\n  " + "\n  ".join(offenders)
+    )
+
+    assert (REPO_ROOT / ".env.example").is_file(), (
+        "the committed skeleton must exist even though .env does not"
+    )
+
+
+def test_the_dotenv_is_ignored_but_the_example_is_committed() -> None:
+    """The reason the existence check has to exempt env_file.
+
+    If `.env` ever stopped being ignored, requiring it to exist would become
+    reasonable - and this test would be the place that notices.
+    """
+    ignored = [
+        line.strip() for line in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    ]
+    assert ".env" in ignored
+    assert "!.env.example" in ignored, "the skeleton must be exempt from the ignore rule"
+    assert (REPO_ROOT / ".env.example").is_file()
 
 
 @pytest.mark.parametrize("compose_file", COMPOSE_FILES, ids=lambda path: path.name)

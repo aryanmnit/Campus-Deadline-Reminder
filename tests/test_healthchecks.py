@@ -279,6 +279,35 @@ def test_the_caddy_health_route_exists_in_the_caddyfile() -> None:
     assert "http://:80 {" in caddyfile
 
 
+def test_the_https_redirect_preserves_the_request_method() -> None:
+    """308, not 301, and the CI assertion must agree with the Caddyfile.
+
+    CI checks that `/` answers 308; the Caddyfile said `permanent`, which is
+    301, so the two disagreed and the job failed. The status matters on its own
+    terms: 301 allows a client to rewrite a POST as a GET when it follows the
+    redirect, so an http:// POST to /api/* would arrive as a GET and fail
+    somewhere far from the cause. 308 keeps the method and body intact, which
+    is why Caddy's own automatic redirect uses it.
+    """
+    caddyfile = (REPO_ROOT / "infra" / "Caddyfile").read_text(encoding="utf-8")
+    assert "redir https://{$SITE_DOMAIN}{uri} 308" in caddyfile
+
+    # Directives only. The comment above the redirect explains why `permanent`
+    # is wrong, so searching the whole file would match the explanation.
+    directives = [
+        line.strip()
+        for line in caddyfile.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    offenders = [line for line in directives if "permanent" in line]
+    assert offenders == [], (
+        "`permanent` is 301, which may turn a POST into a GET:\n  " + "\n  ".join(offenders)
+    )
+
+    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert 'test "$status" = "308"' in workflow, "CI must assert the same status"
+
+
 def test_the_caddy_probe_has_a_start_period() -> None:
     """Caddy may be issuing a certificate on first boot; failing during that
     window would restart it mid-issuance and risk the rate limit."""
