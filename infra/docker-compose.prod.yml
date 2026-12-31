@@ -100,7 +100,12 @@ services:
 
   # The only service holding public ports.
   caddy:
-    image: caddy:2.8-alpine
+    image: campus-deadline-reminder-caddy
+    build:
+      # Caddy plus GNU wget, so the healthcheck below can refuse to follow
+      # redirects. Relative to the project directory (the repository root).
+      context: .
+      dockerfile: infra/Dockerfile.caddy
     depends_on:
       - web
     ports:
@@ -126,7 +131,26 @@ services:
         limits:
           memory: 64M
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80/"]
+      # /healthz, not /: Caddy answers / on port 80 with the automatic
+      # HTTP->HTTPS redirect, and the old probe followed the 308 back into
+      # Caddy over TLS with no usable SNI, failing every time against a
+      # perfectly healthy container. /healthz is exempt from that redirect.
+      #
+      # --max-redirect=0 keeps it honest: if the health route is ever moved
+      # behind a redirect again, the probe fails loudly instead of quietly
+      # grading the redirect chain. It needs GNU wget, which is why this
+      # service builds infra/Dockerfile.caddy rather than running the stock
+      # image - BusyBox wget rejects the flag outright.
+      test:
+        [
+          "CMD",
+          "wget",
+          "--quiet",
+          "--tries=1",
+          "--spider",
+          "--max-redirect=0",
+          "http://127.0.0.1:80/healthz",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3

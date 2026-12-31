@@ -320,3 +320,164 @@ jobs:
           docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
             -f infra/docker-compose.yml down -v
 
+  prod-stack:
+    name: Production stack reports healthy
+    runs-on: ubuntu-latest
+
+    # The production overlay had never been started by CI. `config --quiet`
+    # validates syntax, and the `stack` job runs the base file only, which has
+    # no caddy service at all. That is how a healthcheck reached FailingStreak
+    # 300 in production without anything going red: nothing ever looked.
+    #
+    # This job starts the real overlay and waits for every container that
+    # declares a healthcheck to report healthy within its own configured budget.
+    # An unhealthy container fails the build instead of sitting unnoticed.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.14.0"
+
+      - name: Create a .env the production overlay will accept
+        run: |
+          uv run python -m scripts.generate_test_env > .env
+          # The overlay pins ENVIRONMENT=production on every Python service, and
+          # production refuses the fake mailer, a plain-http base URL and an
+          # insecure cookie. The generated defaults are the development ones, so
+          # override them; a later line wins in an env file.
+          {
+            echo "MAILER_BACKEND=brevo"
+            echo "COOKIE_SECURE=true"
+            echo "APP_BASE_URL=https://localhost"
+            # localhost makes Caddy sign with its own internal CA instead of
+            # reaching Let's Encrypt, so CI never touches ACME or its rate
+            # limits. Every other part of the server is the production path,
+            # including the :80 health route this job exists to check.
+            echo "SITE_DOMAIN=localhost"
+          } >> .env
+
+      - name: Build and start the production stack
+        run: |
+          docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml -f infra/docker-compose.prod.yml \
+            up -d --build
+
+      - name: Every service with a healthcheck reports healthy
+        run: |
+          set -uo pipefail
+          COMPOSE="docker compose --project-directory $PWD --env-file $PWD/.env -f infra/docker-compose.yml -f infra/docker-compose.prod.yml"
+
+          report_and_fail() {
+            echo "::error::$1"
+            echo "::group::container status"
+            $COMPOSE ps -a
+            echo "::endgroup::"
+            for cid in $($COMPOSE ps -aq); do
+              name="$(docker inspect --format '{{.Name}}' "$cid" | tr -d /)"
+              echo "::group::$name health and logs"
+              docker inspect --format '{{json .State.Health}}' "$cid"
+              docker logs --tail 60 "$cid" 2>&1 || true
+              echo "::endgroup::"
+            done
+            exit 1
+          }
+
+          # Which services declare a healthcheck, read from the containers
+          # themselves rather than assumed. Compared against the expected set
+          # below, so deleting a healthcheck shrinks the set and fails here
+          # instead of quietly leaving a service unwatched.
+          monitored=""
+          budget=0
+          for service in $($COMPOSE ps --services); do
+            cid="$($COMPOSE ps -aq "$service" | head -1)"
+            [ -n "$cid" ] || continue
+
+            # The JSON form, not {{.Config.Healthcheck.Interval}}: a Go template
+            # renders time.Duration through String(), so the field form yields
+            # "30s" and any arithmetic on it dies with "integer expression
+            # expected". Marshalled to JSON it is plain nanoseconds, and a
+            # container with no healthcheck is the literal "null".
+            spec="$(docker inspect --format '{{json .Config.Healthcheck}}' "$cid")"
+            [ "$spec" != "null" ] || continue
+            monitored="$monitored $service"
+
+            # Each service waits out its own configured budget, with Docker's
+            # defaults filled in for any field left at zero.
+            seconds="$(printf '%s' "$spec" | jq '
+              ((.StartPeriod // 0)) as $start
+              | (if (.Interval // 0) > 0 then .Interval else 30000000000 end) as $interval
+              | (if (.Timeout // 0) > 0 then .Timeout else 30000000000 end) as $timeout
+              | (if (.Retries // 0) > 0 then .Retries else 3 end) as $retries
+              | (($start + $retries * ($interval + $timeout)) / 1000000000) | floor')"
+            [ "$seconds" -le "$budget" ] || budget=$seconds
+          done
+
+          found="$(echo $monitored | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ *$//')"
+          if [ "$found" != "caddy postgres web" ]; then
+            report_and_fail "expected caddy, postgres and web to declare healthchecks; found: '$found'"
+          fi
+          echo "waiting up to ${budget}s for:$monitored"
+
+          started="$(date +%s)"
+          pending="$monitored"
+          while [ -n "$pending" ]; do
+            still=""
+            for service in $pending; do
+              cid="$($COMPOSE ps -aq "$service" | head -1)"
+              status="$(docker inspect --format '{{.State.Health.Status}}' "$cid")"
+              case "$status" in
+                healthy)
+                  echo "$service is healthy after $(( $(date +%s) - started ))s"
+                  ;;
+                unhealthy)
+                  # Definite: Docker only says unhealthy once the retries are
+                  # exhausted and the start period is over. The probe's own
+                  # output is the diagnosis, so print it rather than a timeout.
+                  streak="$(docker inspect --format '{{.State.Health.FailingStreak}}' "$cid")"
+                  probe="$(docker inspect \
+                    --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "$cid")"
+                  report_and_fail "$service is unhealthy (FailingStreak=$streak): $probe"
+                  ;;
+                *)
+                  still="$still $service"
+                  ;;
+              esac
+            done
+            pending="$(echo $still | sed 's/^ *//')"
+            [ -n "$pending" ] || break
+            if [ $(( $(date +%s) - started )) -ge "$budget" ]; then
+              report_and_fail "did not report healthy within ${budget}s:$pending"
+            fi
+            sleep 3
+          done
+          echo "every service with a healthcheck reports healthy"
+
+      - name: Migrations ran to completion
+        run: |
+          set -uo pipefail
+          COMPOSE="docker compose --project-directory $PWD --env-file $PWD/.env -f infra/docker-compose.yml -f infra/docker-compose.prod.yml"
+          code="$(docker inspect --format '{{.State.ExitCode}}' "$($COMPOSE ps -aq migrate | head -1)")"
+          test "$code" = "0" || { $COMPOSE logs migrate; exit 1; }
+          echo "migrate exited 0"
+
+      - name: The health route answers and the site still redirects to HTTPS
+        # Proves the redirect exemption is real rather than merely configured:
+        # /healthz must answer 200 without a redirect, and everything else on
+        # port 80 must still be redirected.
+        run: |
+          set -uo pipefail
+          test "$(curl -fsS --max-redirs 0 http://127.0.0.1:80/healthz)" = "ok"
+          echo "/healthz answers 200 ok with no redirect"
+
+          status="$(curl -s -o /dev/null -w '%{http_code}' --max-redirs 0 http://127.0.0.1:80/)"
+          test "$status" = "308" || { echo "::error::expected 308 on /, got $status"; exit 1; }
+          echo "/ still redirects to HTTPS ($status)"
+
+      - name: Stop
+        if: always()
+        run: |
+          docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml -f infra/docker-compose.prod.yml down -v
+

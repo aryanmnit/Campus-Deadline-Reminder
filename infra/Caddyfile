@@ -13,6 +13,46 @@
 	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
 }
 
+# The container healthcheck's target, deliberately exempt from the HTTPS
+# redirect.
+#
+# The probe used to request http://127.0.0.1:80/, which Caddy answers with its
+# automatic HTTP->HTTPS redirect. wget followed the 308 to
+# https://{$SITE_DOMAIN}/, that handshake carried no usable SNI, and the probe
+# died with a TLS alert while the site itself served perfectly - FailingStreak
+# 300 against a healthy container. The probe was exercising the redirect chain,
+# not liveness.
+#
+# This block listens on :80 for any Host, so the probe may address the container
+# as 127.0.0.1 without pretending to be the public domain.
+http://:80 {
+	# Unauthenticated and free: no upstream dial, no disk, no TLS. If this
+	# answers, the Caddy process is accepting and routing connections, which
+	# is the whole question a liveness probe asks.
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# Everything else on :80 still goes to HTTPS, so taking over port 80 does
+	# not weaken the redirect for real traffic.
+	#
+	# This does not break certificate issuance or renewal. Caddy answers the
+	# ACME HTTP-01 challenge before it runs any user-defined handler, so the
+	# redirect below can never shadow it - caddyhttp/server.go calls
+	# tlsApp.HandleHTTPChallenge() ahead of the primary handler chain, under
+	# the comment "guarantee ACME HTTP challenges; handle them separately from
+	# any user-defined handlers".
+	handle {
+		redir https://{$SITE_DOMAIN}{uri} permanent
+	}
+
+	# Excluded from the access log. The probe runs every 30s for the life of
+	# the deployment, and 2,880 entries a day would bury real traffic.
+	log {
+		output discard
+	}
+}
+
 {$SITE_DOMAIN} {
 	encode zstd gzip
 

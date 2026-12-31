@@ -162,6 +162,12 @@ def test_every_dockerfile_referenced_is_present() -> None:
         for _, kind, value in relative_paths(file)
         if kind == "dockerfile"
     }
-    assert referenced == {"infra/Dockerfile.api", "infra/Dockerfile.web"}
+    assert referenced == {
+        "infra/Dockerfile.api",
+        "infra/Dockerfile.web",
+        # Caddy is built rather than pulled so the image carries GNU wget, which
+        # is the only wget that understands --max-redirect=0.
+        "infra/Dockerfile.caddy",
+    }
     for name in referenced:
         assert (REPO_ROOT / name).is_file(), name

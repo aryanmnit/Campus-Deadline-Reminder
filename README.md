@@ -626,6 +626,50 @@ docker compose ... rm -sf migrate
 docker compose ... up --exit-code-from migrate migrate
 ```
 
+### The caddy container reports `unhealthy` while the site serves fine over HTTPS
+
+`docker inspect` shows a `FailingStreak` in the hundreds, and the probe output reads:
+
+```
+SSL routines:ssl3_read_bytes:tlsv1 alert internal error, SSL alert 80
+... Connection reset by peer
+```
+
+The probe asked for `http://127.0.0.1:80/`, and Caddy answers port 80 with its
+automatic HTTP→HTTPS redirect. `wget --spider` followed the 308 to
+`https://$SITE_DOMAIN/`, which loops straight back into Caddy, and that handshake
+fails because the request carries no usable SNI. **The probe was grading the redirect
+chain, not liveness** — it could never have passed, and the site was never unwell.
+
+Fixed with a dedicated plaintext health route in `infra/Caddyfile`: an `http://:80`
+site block that matches `/healthz` and responds `200 ok`, exempt from the redirect and
+kept out of the access log. The probe now asks for `http://127.0.0.1:80/healthz` with
+`--max-redirect=0`, so a redirect is a failure rather than something to follow.
+
+One trap worth knowing if you touch this: **`--max-redirect=0` is a GNU wget option
+that BusyBox wget does not have.** Given the flag, BusyBox exits 1 with `unrecognized
+option`, which looks exactly like a failing probe — the stock `caddy:2.8-alpine` and
+`nginx:alpine` images carry only BusyBox. Both images therefore install GNU wget
+(428 KiB) and assert at build time that the flag is accepted, which is why Caddy is
+built from `infra/Dockerfile.caddy` rather than pulled.
+
+This was the third healthcheck in this project aimed at the wrong target, after the
+`::1` one above and the stale `migrate` image tag below, so the class is now closed
+from both ends:
+
+- `tests/test_healthchecks.py` parses both compose files and the Dockerfile
+  `HEALTHCHECK` instructions and asserts every HTTP probe names `127.0.0.1`
+  explicitly and passes `--max-redirect=0`. No probe can pass or fail on a redirect,
+  and the rule cannot be dodged by moving a probe between the two kinds of file.
+- The `prod-stack` CI job starts the real production overlay and waits for every
+  container that declares a healthcheck to report healthy within its own configured
+  budget, then checks that `/healthz` answers 200 with no redirect while `/` still
+  returns 308. An unhealthy container fails the build instead of going unnoticed.
+
+Certificate issuance is unaffected by the `:80` block. Caddy answers the ACME HTTP-01
+challenge ahead of any user-defined handler, so the catch-all redirect cannot shadow
+it.
+
 ## Known limits
 
 **Delivery is at-least-once, not exactly-once.** A crash between a successful provider

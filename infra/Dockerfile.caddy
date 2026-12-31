@@ -1,0 +1,22 @@
+# Caddy, plus a wget that can refuse to follow redirects.
+#
+# The stock caddy:2.8-alpine image carries BusyBox wget, which has no
+# --max-redirect option at all and exits 1 with "unrecognized option" when
+# given one. That is indistinguishable from a failing probe, so a healthcheck
+# written with the flag against the stock image would fail for a reason that
+# has nothing to do with Caddy's health.
+#
+# GNU wget is 428 KiB and makes --max-redirect=0 mean what it says: a redirect
+# is reported as a failure instead of being followed. Every HTTP healthcheck in
+# this repository depends on that, and tests/test_healthchecks.py enforces it.
+FROM caddy:2.8-alpine
+
+# Installs to /usr/bin/wget, taking precedence over the BusyBox applet.
+#
+# Deliberately unpinned. Alpine drops superseded versions from its package
+# index, so `wget=1.24.5-r0` would turn into a broken build on a random future
+# day. The capability check below is the guarantee that actually matters, and
+# it fails the build rather than the deploy.
+RUN apk add --no-cache wget \
+    && wget --version | head -1 \
+    && wget --max-redirect=0 --help > /dev/null

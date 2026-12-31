@@ -19,6 +19,7 @@ PROD_COMPOSE = (REPO_ROOT / "infra" / "docker-compose.prod.yml").read_text(encod
 CADDYFILE = (REPO_ROOT / "infra" / "Caddyfile").read_text(encoding="utf-8")
 NGINX_CONF = (REPO_ROOT / "infra" / "nginx.conf").read_text(encoding="utf-8")
 DOCKERFILE_WEB = (REPO_ROOT / "infra" / "Dockerfile.web").read_text(encoding="utf-8")
+DOCKERFILE_CADDY = (REPO_ROOT / "infra" / "Dockerfile.caddy").read_text(encoding="utf-8")
 DEPLOY_SH = (REPO_ROOT / "infra" / "deploy.sh").read_text(encoding="utf-8")
 BACKUP_SH = (REPO_ROOT / "infra" / "backup.sh").read_text(encoding="utf-8")
 MAKEFILE = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
@@ -98,6 +99,61 @@ def test_caddy_sets_transport_security_headers() -> None:
     assert "Strict-Transport-Security" in CADDYFILE
     assert "Content-Security-Policy" in CADDYFILE
     assert "X-Frame-Options" in CADDYFILE
+
+
+def test_caddy_serves_a_plaintext_health_route_outside_the_https_redirect() -> None:
+    """The fourth healthcheck aimed at the wrong target.
+
+    The probe asked for http://127.0.0.1:80/, Caddy answered with its automatic
+    HTTP->HTTPS redirect, and wget followed the 308 back into Caddy over TLS
+    with no usable SNI. The handshake failed, the probe recorded a failure, and
+    FailingStreak reached 300 against a container that was serving the site
+    perfectly. The probe was grading the redirect chain, not liveness.
+    """
+    # A site block bound to the HTTP port for any Host, so the probe may
+    # address the container as 127.0.0.1 rather than as the public domain.
+    assert "http://:80 {" in CADDYFILE
+    assert "handle /healthz {" in CADDYFILE
+    assert 'respond "ok" 200' in CADDYFILE
+
+    # The health route must come before the catch-all redirect, or it would be
+    # shadowed by it and the bug would be back.
+    assert CADDYFILE.index("handle /healthz") < CADDYFILE.index("redir https://")
+
+
+def test_the_health_route_is_cheap_and_unauthenticated() -> None:
+    """A liveness probe must not dial an upstream, touch disk, or need a secret."""
+    health_block = CADDYFILE[CADDYFILE.index("http://:80 {") : CADDYFILE.index("{$SITE_DOMAIN} {")]
+    for forbidden in ("reverse_proxy", "basic_auth", "file_server", "root "):
+        assert forbidden not in health_block, f"the health route must not use {forbidden!r}"
+
+
+def test_the_health_route_is_kept_out_of_the_access_log() -> None:
+    """2,880 probe entries a day would bury real traffic."""
+    health_block = CADDYFILE[CADDYFILE.index("http://:80 {") : CADDYFILE.index("{$SITE_DOMAIN} {")]
+    assert "output discard" in health_block
+
+
+def test_caddy_is_built_so_the_probe_has_a_wget_that_can_refuse_redirects() -> None:
+    """BusyBox wget has no --max-redirect at all.
+
+    Given the flag it exits 1 with "unrecognized option", which is
+    indistinguishable from a failing probe. Writing the flag against the stock
+    caddy:2.8-alpine image would have replaced a wrong probe with a broken one.
+    """
+    assert "FROM caddy:2.8-alpine" in DOCKERFILE_CADDY
+    assert "apk add --no-cache wget" in DOCKERFILE_CADDY
+    # The build fails rather than the deploy if the option ever disappears.
+    assert "wget --max-redirect=0 --help" in DOCKERFILE_CADDY
+
+    caddy_block = service_block(PROD_COMPOSE, "caddy")
+    assert "dockerfile: infra/Dockerfile.caddy" in caddy_block
+    assert "image: caddy:2.8-alpine" not in caddy_block
+
+
+def test_the_web_image_also_carries_gnu_wget() -> None:
+    """Its healthcheck carries the same flag, so it needs the same wget."""
+    assert "apk add --no-cache wget" in DOCKERFILE_WEB
 
 
 def test_the_compose_file_requires_the_domain_to_be_set() -> None:
@@ -360,4 +416,7 @@ def test_every_base_image_is_one_with_arm64_support(image: str) -> None:
     sources = BASE_COMPOSE + PROD_COMPOSE
     sources += (REPO_ROOT / "infra" / "Dockerfile.api").read_text(encoding="utf-8")
     sources += DOCKERFILE_WEB
+    # caddy:2.8-alpine moved out of the compose file and into a Dockerfile when
+    # the image started being built to add GNU wget.
+    sources += DOCKERFILE_CADDY
     assert image in sources
