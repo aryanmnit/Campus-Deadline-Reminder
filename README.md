@@ -10,6 +10,14 @@ time-limited lease using `FOR UPDATE SKIP LOCKED`, so a crashed worker's reminde
 are picked up again and a failed send is retried on a fixed schedule before being
 given up on. There is no Redis, no Celery, and no message broker.
 
+**Live:** https://campus-deadlines.duckdns.org
+
+React, TypeScript, Python, FastAPI, PostgreSQL, Docker and Caddy, deployed on a single
+Azure VM.
+
+Signups are restricted to the college email domain via `ALLOWED_EMAIL_DOMAINS`, so
+visitors from outside cannot register.
+
 ## Measured numbers
 
 Local run: Docker Desktop on Windows, PostgreSQL 16.16, three workers, `FakeMailer`,
@@ -204,10 +212,10 @@ One small Ubuntu 22.04 VM runs the whole stack from the committed Compose files,
 Caddy in front terminating TLS. nginx keeps its existing job unchanged: serve the
 bundle and proxy `/api/*` to the API. Caddy is the only container holding public ports.
 
-The deployment in use is an **Azure B2ts_v2** (x86_64, 1 GiB RAM, East Asia) at
-`campus-deadlines.duckdns.org`. The Oracle Cloud ARM64 variant is kept below as an
-alternative — the stack runs on both architectures, and `make arm64-check` plus the
-ARM64 CI job keep that true.
+The reference deployment is an **Azure B2ts_v2** (x86_64, 1 GiB RAM, East Asia),
+live at <https://campus-deadlines.duckdns.org>. The same Compose files run unchanged
+on Azure x86_64 or Oracle ARM64; the Oracle Cloud ARM64 variant is kept below as an
+alternative, and `make arm64-check` plus the ARM64 CI job keep that true.
 
 ```
 internet ──► :80 :443 Caddy ──► web (nginx) ──┬──► static bundle
