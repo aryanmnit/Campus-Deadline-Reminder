@@ -4,8 +4,18 @@
 # layers infra/docker-compose.prod.yml on top and is meant for the VM.
 
 SHELL := /bin/bash
-DEV   := docker compose -f infra/docker-compose.yml
-PROD  := docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml
+
+# --project-directory and --env-file are required, not cosmetic.
+#
+# Compose sets its project directory to the parent of the first -f file, so with
+# `-f infra/docker-compose.yml` it looks for infra/.env when resolving ${VAR}
+# interpolation and reports the required variables as missing, even though .env
+# is in the repository root. `env_file:` entries resolve relative to the compose
+# file and work either way, which is why local development never hit this.
+ROOT  := $(shell pwd)
+BASE  := docker compose --project-directory $(ROOT) --env-file $(ROOT)/.env
+DEV   := $(BASE) -f $(ROOT)/infra/docker-compose.yml
+PROD  := $(DEV) -f $(ROOT)/infra/docker-compose.prod.yml
 
 .PHONY: help
 help:
@@ -30,7 +40,7 @@ test: ## Run the backend and frontend suites
 	cd web && npm test
 
 .PHONY: loadtest
-loadtest: ## Run the load harness against the test database
+loadtest: ## Run the load harness against the TEST database, never production
 	uv run python -m scripts.loadtest --reminders 1000 --workers 3
 
 .PHONY: arm64-check
@@ -71,7 +81,8 @@ restore: ## Restore a dump: make restore DUMP=backups/campus-....sql.gz
 	@echo "This overwrites the live database. Ctrl-C within 5 seconds to abort."
 	@sleep 5
 	$(PROD) stop api worker
-	gunzip -c "$(DUMP)" | $(PROD) exec -T postgres psql --username=campus --dbname=campus
+	gunzip -c "$(DUMP)" | $(PROD) exec -T postgres \
+		psql --username=$${POSTGRES_USER:-campus} --dbname=$${POSTGRES_DB:-campus}
 	$(PROD) start api worker
 	@echo "Restored from $(DUMP)."
 

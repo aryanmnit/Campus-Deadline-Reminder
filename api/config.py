@@ -9,8 +9,9 @@ blank values falls back to the documented defaults rather than failing to parse.
 
 from functools import lru_cache
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -35,6 +36,15 @@ _BLANK_DEFAULTS = (
     # Without this, `ENVIRONMENT=` in a committed .env skeleton reaches the
     # Literal validator as "" and the application cannot boot at all.
     "environment",
+    # Same reasoning for the DSN components. A blank POSTGRES_PORT fails to
+    # parse as an integer, and a blank POSTGRES_HOST would assemble a DSN
+    # reading `@:5432/campus`, which fails much further from the cause.
+    # POSTGRES_PASSWORD is excluded on purpose: blank there means "not set",
+    # which is a meaningful state the assembly checks for.
+    "postgres_user",
+    "postgres_db",
+    "postgres_host",
+    "postgres_port",
 )
 
 
@@ -49,7 +59,20 @@ class Settings(BaseSettings):
     )
 
     # --- Database -------------------------------------------------------
+    #
+    # POSTGRES_PASSWORD is the single source of truth. `database_url` is
+    # assembled from the components below when it is not given explicitly, so a
+    # password cannot be maintained in two places and diverge.
+    #
+    # It stays overridable for anyone pointing at an external database: set
+    # DATABASE_URL and the components are ignored.
     database_url: str = ""
+    postgres_user: str = "campus"
+    postgres_password: str = ""
+    postgres_db: str = "campus"
+    #: The service name inside the compose network; `localhost` from the host.
+    postgres_host: str = "postgres"
+    postgres_port: int = 5432
 
     # --- Security -------------------------------------------------------
     jwt_secret: str = ""
@@ -114,6 +137,30 @@ class Settings(BaseSettings):
             return tuple(part.strip().lower() for part in value.split(",") if part.strip())
         return value
 
+    @model_validator(mode="after")
+    def _assemble_database_url(self) -> "Settings":
+        """Build the DSN from its parts unless one was given explicitly.
+
+        The user and password are percent-encoded. A password containing `@`,
+        `/`, `:` or `#` would otherwise silently corrupt the DSN - the parser
+        would read everything after the first `@` as the host - and the failure
+        surfaces as an authentication error against a host that does not exist,
+        which is a thoroughly misleading place to start debugging.
+
+        Compose cannot percent-encode, so the assembly happens here rather than
+        in docker-compose.yml; the compose file passes the components.
+        """
+        if self.database_url.strip() or not self.postgres_password:
+            return self
+
+        user = quote(self.postgres_user, safe="")
+        password = quote(self.postgres_password, safe="")
+        self.database_url = (
+            f"postgresql+psycopg://{user}:{password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+        return self
+
     @property
     def lease_is_safe(self) -> bool:
         """A lease shorter than three mailer timeouts can expire mid-send."""
@@ -149,10 +196,15 @@ def validate_runtime_config(settings: Settings) -> None:
         if not value.strip()
     ]
     if missing:
-        raise ConfigError(
-            f"Missing required environment variables: {', '.join(missing)}. "
-            "Copy .env.example to .env and fill them in."
-        )
+        hint = "Copy .env.example to .env and fill them in."
+        if "DATABASE_URL" in missing:
+            hint = (
+                "DATABASE_URL is assembled from POSTGRES_USER, POSTGRES_PASSWORD, "
+                "POSTGRES_DB, POSTGRES_HOST and POSTGRES_PORT, so setting "
+                "POSTGRES_PASSWORD in .env is usually all that is needed. Set "
+                "DATABASE_URL directly only to point at an external database."
+            )
+        raise ConfigError(f"Missing required environment variables: {', '.join(missing)}. {hint}")
     if settings.mailer_backend == "brevo" and not settings.brevo_api_key.strip():
         raise ConfigError(
             "MAILER_BACKEND=brevo requires BREVO_API_KEY. Set it, or use "

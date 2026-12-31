@@ -138,6 +138,58 @@ def test_the_python_services_share_one_image_tag() -> None:
         assert "campus-deadline-reminder-app" in service_block(BASE_COMPOSE, service), service
 
 
+def test_every_compose_invocation_sets_the_project_directory() -> None:
+    """Requirement 26.9, and the Bug 1 fix.
+
+    Compose takes its project directory from the parent of the first -f file, so
+    `-f infra/docker-compose.yml` makes it look for infra/.env when resolving
+    ${VAR} and reports the required variables as missing. The flags are now
+    load-bearing twice over, because the build contexts are project-relative
+    too.
+    """
+    for name, source in (
+        ("deploy.sh", DEPLOY_SH),
+        ("backup.sh", BACKUP_SH),
+        ("Makefile", MAKEFILE),
+    ):
+        assert "--project-directory" in source, f"{name} must set --project-directory"
+        assert "--env-file" in source, f"{name} must set --env-file"
+
+    # No invocation may start with a bare `-f`, which is the broken form.
+    for name, source in (("deploy.sh", DEPLOY_SH), ("backup.sh", BACKUP_SH)):
+        assert "docker compose -f" not in source, f"{name} has an unflagged invocation"
+
+
+def test_the_build_contexts_are_project_relative() -> None:
+    """`context: ..` resolved above the repository once the flag was added."""
+    assert "context: .." not in BASE_COMPOSE
+    assert "context: .." not in PROD_COMPOSE
+    assert "context: ." in BASE_COMPOSE
+    # env_file follows the same rule, for the same reason.
+    assert "env_file: ../.env" not in BASE_COMPOSE
+    assert "env_file: .env" in BASE_COMPOSE
+
+
+def test_the_deploy_script_checks_credentials_before_migrating() -> None:
+    """A password mismatch must be diagnosed, not shown as a stack trace."""
+    preflight = DEPLOY_SH.index("Checking the database credentials")
+    migrations = DEPLOY_SH.index("--exit-code-from migrate")
+    assert preflight < migrations
+
+    # The diagnosis has to name the cause and both recovery paths.
+    assert "POSTGRES_PASSWORD only when it creates an empty" in DEPLOY_SH
+    assert "ALTER USER" in DEPLOY_SH
+    assert "down -v" in DEPLOY_SH
+    assert "THIS DELETES THE DATABASE" in DEPLOY_SH
+
+
+def test_the_load_harness_refuses_production() -> None:
+    """It truncates every table before seeding."""
+    harness = (REPO_ROOT / "scripts" / "loadtest.py").read_text(encoding="utf-8")
+    assert "is_production" in harness
+    assert "refusing to run against ENVIRONMENT=production" in harness
+
+
 def test_the_deploy_script_recreates_the_migrate_container() -> None:
     """A completed container makes Compose treat the dependency as unmet."""
     assert "rm -sf migrate" in DEPLOY_SH
@@ -195,9 +247,30 @@ def test_production_runs_a_single_worker_replica() -> None:
     assert "replicas: 3" in base_worker, "the base file keeps the load-test topology"
 
 
-def test_postgres_is_tuned_for_the_vm_shape() -> None:
-    for setting in ("shared_buffers=1GB", "effective_cache_size=3GB", "max_connections=50"):
+def test_postgres_is_tuned_for_a_one_gibibyte_box() -> None:
+    """Azure B2ts_v2 has 1 GiB shared by five containers, not a dedicated DB host."""
+    for setting in (
+        "shared_buffers=128MB",
+        "effective_cache_size=256MB",
+        "work_mem=4MB",
+        "maintenance_work_mem=32MB",
+        "max_connections=20",
+    ):
         assert setting in PROD_COMPOSE, setting
+
+
+def test_every_production_service_has_a_memory_limit() -> None:
+    """One container must not be able to OOM the box and take sshd with it."""
+    for service in ("postgres", "api", "worker", "web", "caddy"):
+        block = service_block(PROD_COMPOSE, service)
+        assert "memory:" in block, f"{service} has no memory limit"
+
+
+def test_the_memory_limits_fit_in_one_gibibyte() -> None:
+    limits = [int(value) for value in re.findall(r"memory: (\d+)M\b", PROD_COMPOSE)]
+    assert len(limits) == 5, f"expected five limits, found {limits}"
+    # Leave room for the kernel, sshd and the Docker daemon itself.
+    assert sum(limits) <= 800, f"limits total {sum(limits)}M, too close to 1024M"
 
 
 # --- Production startup checks -------------------------------------------------

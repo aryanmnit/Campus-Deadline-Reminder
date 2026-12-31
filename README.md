@@ -116,7 +116,7 @@ docker compose -f infra/docker-compose.yml up -d --scale worker=3
 ```bash
 uv sync --all-groups
 docker compose -f infra/docker-compose.yml up -d postgres
-export DATABASE_URL=postgresql+psycopg://campus:campus@localhost:5432/campus
+export POSTGRES_PASSWORD=campus POSTGRES_HOST=localhost
 uv run alembic upgrade head
 uv run uvicorn api.main:app --reload       # terminal 1
 uv run python -m worker.loop               # terminal 2
@@ -149,7 +149,12 @@ each variable with an empty value.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DATABASE_URL` | — | `postgresql+psycopg://user:pass@host:5432/db`. Required. |
+| `POSTGRES_USER` | `campus` | Database role. |
+| `POSTGRES_PASSWORD` | — | **The only database secret.** Required. |
+| `POSTGRES_DB` | `campus` | Database name. |
+| `POSTGRES_HOST` | `postgres` | The compose service name; `localhost` from the host. |
+| `POSTGRES_PORT` | `5432` | |
+| `DATABASE_URL` | assembled | Optional override for an external database. Leave unset. |
 | `JWT_SECRET` | — | Signs session cookies. Required. |
 | `UNSUBSCRIBE_SECRET` | — | Signs unsubscribe tokens. Required. See the warning below. |
 | `SESSION_TTL_SECONDS` | `604800` | Drives both the JWT `exp` and the cookie `Max-Age`. |
@@ -193,11 +198,16 @@ domain, so it can deliver to arbitrary classmate addresses without owning a doma
 No test needs the key: `BrevoMailer` is tested against a stubbed transport, and the
 load harness never touches the network.
 
-## Deploying to Oracle Cloud (Always Free)
+## Deploying
 
-One Ubuntu 22.04 ARM64 VM runs the whole stack from the committed Compose files, with
+One small Ubuntu 22.04 VM runs the whole stack from the committed Compose files, with
 Caddy in front terminating TLS. nginx keeps its existing job unchanged: serve the
 bundle and proxy `/api/*` to the API. Caddy is the only container holding public ports.
+
+The deployment in use is an **Azure B2ts_v2** (x86_64, 1 GiB RAM, East Asia) at
+`campus-deadlines.duckdns.org`. The Oracle Cloud ARM64 variant is kept below as an
+alternative — the stack runs on both architectures, and `make arm64-check` plus the
+ARM64 CI job keep that true.
 
 ```
 internet ──► :80 :443 Caddy ──► web (nginx) ──┬──► static bundle
@@ -210,51 +220,48 @@ internet ──► :80 :443 Caddy ──► web (nginx) ──┬──► stati
 Everything below is yours to run. Nothing is provisioned for you and no secret is
 committed.
 
-### 1. Create the VM
+### 1. Create the VM (Azure)
 
-In the Oracle Cloud console:
+In the Azure portal:
 
-1. **Compute → Instances → Create instance.**
-2. Image: **Canonical Ubuntu 22.04** (confirm the **aarch64** build).
-3. Shape: **Ampere → VM.Standard.A1.Flex**, **2 OCPU, 12 GB**. Always Free allows up
-   to 4 OCPU and 24 GB of Ampere across your tenancy, so this leaves room to grow.
-4. Networking: a public subnet, **Assign a public IPv4 address**.
-5. Add your SSH public key, then create.
+1. **Virtual machines → Create → Azure virtual machine.**
+2. Image: **Ubuntu Server 22.04 LTS — x64 Gen2.**
+3. Size: **B2ts_v2** (2 vCPU, 1 GiB). Region: East Asia, or whichever is nearest your
+   users; it only affects latency.
+4. Authentication: **SSH public key**, using an existing key.
+5. Inbound ports: tick **SSH (22)**, **HTTP (80)** and **HTTPS (443)**. This writes the
+   NSG rules for you. If you skip it, add them afterwards under
+   **Networking → Network settings → Add inbound port rule**.
+6. Create, and note the public IP.
 
-Note the public IP. If "Out of host capacity" appears, Ampere is temporarily full in
-that availability domain — try another AD or retry later; this is normal on the free
-tier and not a configuration problem.
+Unlike Oracle's images, the Azure Ubuntu image does **not** ship host firewall rules
+that block traffic — the NSG is the only layer you need to open. Leave `ufw` disabled.
 
-### 2. Open ports 80 and 443 — in both places
+### 2. Add swap — required at 1 GiB
 
-This is the single most common reason a new OCI VM looks unreachable. Oracle filters
-traffic in **two** independent layers and you must open both. The security list alone
-is not enough, because Oracle's Ubuntu images ship with iptables rules that accept
-only SSH.
-
-**Layer 1, the VCN security list.** Networking → Virtual Cloud Networks → your VCN →
-your subnet → Security Lists → Default → Add Ingress Rules:
-
-| Source | IP protocol | Destination port |
-| --- | --- | --- |
-| `0.0.0.0/0` | TCP | `80` |
-| `0.0.0.0/0` | TCP | `443` |
-
-**Layer 2, the host firewall.** Over SSH:
+The VM has 1 GiB of RAM and no swap by default. Docker image builds and `npm ci` both
+peak above that, and an out-of-memory kill during a build is both confusing and
+destructive.
 
 ```bash
-# Insert before the catch-all REJECT that Oracle's image installs.
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
-sudo netfilter-persistent save      # survives reboot
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 
-sudo iptables -L INPUT -n --line-numbers | head -12   # confirm both ACCEPTs
+# Prefer RAM, but allow swap for build peaks rather than OOM-killing.
+sudo sysctl vm.swappiness=10
+sudo sysctl vm.vfs_cache_pressure=50
+printf 'vm.swappiness=10\nvm.vfs_cache_pressure=50\n' | sudo tee /etc/sysctl.d/99-swap.conf
+
+free -h     # confirm 2.0Gi of swap
 ```
 
-Do not `ufw enable` on these images unless you intend to manage the whole ruleset with
-ufw: it writes a parallel chain and the two sets of rules interact confusingly. If you
-prefer ufw, flush Oracle's rules first and accept that you are now responsible for
-keeping port 22 open.
+With that in place the frontend build is not a problem: `npm run build` completed in
+about **3 seconds** on this VM. There is no need for prebuilt images from a registry —
+building on the box is fine, and keeps the deploy a single `git pull` away from the
+source.
 
 ### 3. Install Docker and make
 
@@ -263,7 +270,7 @@ sudo apt-get update && sudo apt-get install -y ca-certificates curl make
 sudo install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
   | sudo tee /etc/apt/keyrings/docker.asc > /dev/null
-echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] \
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] \
 https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" \
   | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
 sudo apt-get update
@@ -271,6 +278,52 @@ sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plu
 sudo usermod -aG docker $USER && newgrp docker
 docker compose version
 ```
+
+`arch=amd64` is the one line that differs from the ARM instructions; on an ARM VM it is
+`arch=arm64`.
+
+<details>
+<summary><strong>Alternative: Oracle Cloud Always Free (ARM64)</strong></summary>
+
+The stack also runs on Oracle's free Ampere tier, which gives far more RAM. Two things
+differ.
+
+**Creating the VM.** Compute → Instances → Create instance; image **Canonical Ubuntu
+22.04** (the **aarch64** build); shape **Ampere → VM.Standard.A1.Flex**, 2 OCPU and
+12 GB; a public subnet with **Assign a public IPv4 address**; your SSH key. If "Out of
+host capacity" appears, Ampere is temporarily full in that availability domain — try
+another AD or retry later. With 12 GB the swap file in §2 is optional, and the Postgres
+tuning in `docker-compose.prod.yml` is conservative rather than necessary.
+
+**Opening ports takes two layers, not one.** This is the most common reason a new OCI
+VM looks unreachable: Oracle filters in the VCN *and* ships iptables rules on the host
+that accept only SSH. The security list alone is not enough.
+
+Layer 1, the VCN security list — Networking → Virtual Cloud Networks → your VCN → your
+subnet → Security Lists → Default → Add Ingress Rules:
+
+| Source | IP protocol | Destination port |
+| --- | --- | --- |
+| `0.0.0.0/0` | TCP | `80` |
+| `0.0.0.0/0` | TCP | `443` |
+
+Layer 2, the host firewall, over SSH:
+
+```bash
+# Insert before the catch-all REJECT that Oracle's image installs.
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+sudo netfilter-persistent save      # survives reboot
+sudo iptables -L INPUT -n --line-numbers | head -12   # confirm both ACCEPTs
+```
+
+Do not `ufw enable` on these images unless you intend to manage the whole ruleset with
+ufw: it writes a parallel chain and the two interact confusingly.
+
+Everything from §4 onwards is identical. `make arm64-check` verifies every runtime
+dependency has an ARM64 wheel, and CI builds both images for `linux/arm64`.
+
+</details>
 
 ### 4. Point a hostname at the VM
 
@@ -298,12 +351,13 @@ cd campus-deadline-reminder
 cp .env.example .env
 ```
 
-Fill in `.env`. These four are yours to paste; the repository contains no values:
+Fill in `.env`. These five are yours to paste; the repository contains no values:
 
 | Variable | Where it comes from |
 | --- | --- |
 | `JWT_SECRET` | Generate: `openssl rand -base64 48` |
 | `UNSUBSCRIBE_SECRET` | Generate: `openssl rand -base64 48` |
+| `POSTGRES_PASSWORD` | Generate: `openssl rand -base64 24` |
 | `BREVO_API_KEY` | Brevo → SMTP & API → API keys. Verify a sender address first. |
 | `ADMIN_PASSWORD` | Choose one, at least 10 characters. |
 
@@ -317,15 +371,16 @@ APP_BASE_URL=https://campus-deadlines.duckdns.org
 COOKIE_SECURE=true
 MAILER_BACKEND=brevo
 MAIL_FROM_EMAIL=the-verified-brevo-sender@example.com
-DATABASE_URL=postgresql+psycopg://campus:CHOOSE_A_PASSWORD@postgres:5432/campus
 POSTGRES_USER=campus
-POSTGRES_PASSWORD=CHOOSE_A_PASSWORD
 POSTGRES_DB=campus
 ADMIN_EMAIL=you@example.com
 ```
 
-`POSTGRES_PASSWORD` and the password inside `DATABASE_URL` must match. The database is
-bound to `127.0.0.1` and never published, but it still deserves a real password.
+**There is no `DATABASE_URL` to write.** The connection string is assembled from
+`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST` and
+`POSTGRES_PORT`, and the password is percent-encoded, so a `@` or `/` in it cannot
+corrupt the DSN. One secret, one place. Set `DATABASE_URL` explicitly only to point at
+a database this stack does not manage.
 
 ```bash
 chmod 600 .env     # it holds every secret
@@ -337,9 +392,14 @@ chmod 600 .env     # it holds every secret
 make deploy
 ```
 
-That runs, in order: `git pull`, build, start the database, apply migrations to
-completion, restart the application. It refuses to start if any required secret is
-blank, and waits for `https://$SITE_DOMAIN/api/health` before reporting success.
+That runs, in order: `git pull`, build, start the database, **check the database
+credentials**, apply migrations to completion, restart the application. It refuses to
+start if any required secret is blank, and waits for `https://$SITE_DOMAIN/api/health`
+before reporting success.
+
+The credential check exists because a password mismatch otherwise surfaced as a
+ninety-line SQLAlchemy traceback; it now prints the cause and the two recovery
+commands.
 
 The first run takes several minutes — it builds the images natively on the VM and
 Caddy obtains the certificate. If the health check times out, the cause is almost
@@ -444,6 +504,100 @@ touches auth, mail or the worker.
 Checks 4 to 16 use real email, so keep an eye on Brevo's free tier: **300 sends a day**.
 Each signup costs one message, each reminder one more.
 
+**Never point the load-test harness at production.** `scripts/loadtest.py` truncates
+every table before it seeds, so it would delete every deadline, student and delivery
+record. It refuses to run when `ENVIRONMENT=production`, but the habit matters more
+than the guard: `make loadtest` is for the test database only.
+
+## Troubleshooting
+
+Every entry below is a failure that happened on a real deploy and cost real time.
+
+### `required variable SITE_DOMAIN is missing a value`
+
+Also appears for `ACME_EMAIL` or `POSTGRES_PASSWORD`, while `.env` plainly contains
+them.
+
+Compose sets its project directory to the parent of the **first** `-f` file, so
+`-f infra/docker-compose.yml` makes it look for `infra/.env` when resolving `${VAR}`
+interpolation. The root `.env` is never read. Confusingly, `env_file:` entries resolve
+relative to the compose file and work fine, which is why local development never hit
+this and the first production deploy did.
+
+Fixed by passing `--project-directory` and `--env-file` on every invocation, which
+`deploy.sh` and the Makefile now do. If you invoke Compose by hand, do the same:
+
+```bash
+docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
+  -f infra/docker-compose.yml -f infra/docker-compose.prod.yml ps
+```
+
+Do **not** work around it with a symlink at `infra/.env` — that is a second copy of
+every secret, one `git add` away from being committed.
+
+### `password authentication failed for user "campus"`
+
+Even against what looks like a fresh volume.
+
+Postgres reads `POSTGRES_PASSWORD` **only** when it initialises an empty data
+directory. On every later start, the password already stored in the volume wins and
+changing `.env` has no effect. Previously this was compounded by the password living
+in two places — `POSTGRES_PASSWORD` and a hand-written `DATABASE_URL` — which could
+disagree; the DSN is now assembled from the components, so that half is gone.
+
+`make deploy` checks the credentials before migrating and prints both recovery paths.
+To fix it by hand, either reset the password in place and keep the data:
+
+```bash
+docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
+  -f infra/docker-compose.yml -f infra/docker-compose.prod.yml exec postgres \
+  psql --username=campus --dbname=campus \
+  -c "ALTER USER campus WITH PASSWORD 'the value in .env';"
+```
+
+or discard the volume and let it reinitialise — **this deletes the database**, so take
+a dump first if it holds anything:
+
+```bash
+make backup
+docker compose ... down -v
+make deploy
+```
+
+### 502 from nginx after recreating the api container
+
+nginx resolves `api` once at startup and caches the address for the life of the
+process, so a recreated container leaves it proxying to an address nobody answers
+until nginx is restarted too.
+
+Fixed in `infra/nginx.conf` with a runtime resolver and a variable upstream. Note that
+`proxy_pass` with a variable does not append the location URI, so `$request_uri` is
+appended explicitly — dropping it silently strips the `/api` prefix and every call
+404s.
+
+### The web container reports `unhealthy` with connection refused
+
+The healthcheck used `http://localhost/`, which resolves to `::1` first in that image,
+while nginx listens only on `0.0.0.0:80`. The server was fine; the probe was asking the
+wrong address. Fixed by probing `http://127.0.0.1:80/`, with a `--start-period` for the
+second before nginx binds.
+
+### Migrations fail with `Can't locate revision identified by '0002'`
+
+A per-service image tag went stale. `api`, `worker` and `migrate` build from the same
+Dockerfile, and when each had its own tag, rebuilding some but not all left `migrate`
+running an image without the newest migration. All three now declare
+`image: campus-deadline-reminder-app`, and a test asserts exactly that.
+
+If you see it anyway, rebuild everything and recreate the migrate container, which is
+what `make deploy` does:
+
+```bash
+docker compose ... build
+docker compose ... rm -sf migrate
+docker compose ... up --exit-code-from migrate migrate
+```
+
 ## Known limits
 
 **Delivery is at-least-once, not exactly-once.** A crash between a successful provider
@@ -503,6 +657,25 @@ the retry budget. Conflating them would let two crashes consume a reminder's ret
 
 **`branch` is a CHECK, not a PostgreSQL enum.** `ALTER TYPE` on an enum is awkward;
 adding a branch is a one-line CHECK migration.
+
+### PostgreSQL tuning on 1 GiB
+
+`infra/docker-compose.prod.yml` sets these, and the reasoning is the shape of the box
+rather than the database in isolation — five containers share 1 GiB:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `shared_buffers` | 128MB | 12.5% of RAM. The usual 25% guidance assumes the database owns the machine; here the API, worker, nginx and Caddy all want memory and the working set is a few thousand rows. |
+| `effective_cache_size` | 256MB | Advisory only — what the planner may assume the OS caches. Costs nothing and keeps the index scans the claim query depends on preferred over sequential ones. |
+| `work_mem` | 4MB | Per sort, per connection. The largest query here reads 200 rows, so this is already generous; the risk at 1 GiB is many connections each taking a multiple of it. |
+| `maintenance_work_mem` | 32MB | Only `VACUUM` and index builds use it. |
+| `max_connections` | 20 | The API and worker pools are 5 + 10 overflow each but never saturate. The real cost of a high limit is per-connection overhead, which at this memory size matters more than the ceiling. |
+
+Every service also carries a memory limit — postgres 280M, api 200M, worker 144M, web
+64M, caddy 64M, totalling 752M. The sum is deliberately under 1 GiB so the kernel,
+sshd and dockerd keep headroom: an OOM-killed sshd is an unreachable VM, and that is a
+much worse outcome than a restarted container. A test asserts the total stays below
+800M.
 
 ### Indexes, and why
 

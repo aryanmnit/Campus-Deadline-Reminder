@@ -32,14 +32,26 @@ services:
     # rebuilt - which is exactly how migration 0002 went missing once.
     image: campus-deadline-reminder-app
     build:
-      context: ..
+      # Relative to the project directory, which every invocation sets to the
+      # repository root. With --project-directory in play Compose resolves build
+      # contexts from there, not from the compose file's own directory, so ".."
+      # pointed one level above the repository and the build failed to find
+      # infra/Dockerfile.api.
+      context: .
       dockerfile: infra/Dockerfile.api
     command: ["alembic", "upgrade", "head"]
-    env_file: ../.env
+    env_file: .env
     environment:
-      # Literal, not interpolated: a developer's host DSN must never leak into
-      # the containers, where the database is always reachable as "postgres".
-      DATABASE_URL: postgresql+psycopg://campus:campus@postgres:5432/campus
+      # The DSN is assembled by api/config.py from these components and the
+      # password is percent-encoded there, because Compose cannot encode. One
+      # source of truth: POSTGRES_PASSWORD. DATABASE_URL stays overridable for
+      # an external database, and defaults to empty so the assembly runs.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-campus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-campus}
+      DATABASE_URL: ${DATABASE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -48,14 +60,26 @@ services:
   api:
     image: campus-deadline-reminder-app
     build:
-      context: ..
+      # Relative to the project directory, which every invocation sets to the
+      # repository root. With --project-directory in play Compose resolves build
+      # contexts from there, not from the compose file's own directory, so ".."
+      # pointed one level above the repository and the build failed to find
+      # infra/Dockerfile.api.
+      context: .
       dockerfile: infra/Dockerfile.api
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    env_file: ../.env
+    env_file: .env
     environment:
-      # Literal, not interpolated: a developer's host DSN must never leak into
-      # the containers, where the database is always reachable as "postgres".
-      DATABASE_URL: postgresql+psycopg://campus:campus@postgres:5432/campus
+      # The DSN is assembled by api/config.py from these components and the
+      # password is percent-encoded there, because Compose cannot encode. One
+      # source of truth: POSTGRES_PASSWORD. DATABASE_URL stays overridable for
+      # an external database, and defaults to empty so the assembly runs.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-campus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-campus}
+      DATABASE_URL: ${DATABASE_URL:-}
     expose:
       - "8000"
     depends_on:
@@ -69,14 +93,26 @@ services:
   worker:
     image: campus-deadline-reminder-app
     build:
-      context: ..
+      # Relative to the project directory, which every invocation sets to the
+      # repository root. With --project-directory in play Compose resolves build
+      # contexts from there, not from the compose file's own directory, so ".."
+      # pointed one level above the repository and the build failed to find
+      # infra/Dockerfile.api.
+      context: .
       dockerfile: infra/Dockerfile.api
     command: ["python", "-m", "worker.loop"]
-    env_file: ../.env
+    env_file: .env
     environment:
-      # Literal, not interpolated: a developer's host DSN must never leak into
-      # the containers, where the database is always reachable as "postgres".
-      DATABASE_URL: postgresql+psycopg://campus:campus@postgres:5432/campus
+      # The DSN is assembled by api/config.py from these components and the
+      # password is percent-encoded there, because Compose cannot encode. One
+      # source of truth: POSTGRES_PASSWORD. DATABASE_URL stays overridable for
+      # an external database, and defaults to empty so the assembly runs.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-campus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-campus}
+      DATABASE_URL: ${DATABASE_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -90,7 +126,7 @@ services:
   # to the api service, so the browser only ever sees one origin.
   web:
     build:
-      context: ..
+      context: .
       dockerfile: infra/Dockerfile.web
     ports:
       # Loopback only. In production Caddy reaches this over the compose
@@ -102,6 +138,9 @@ services:
 
 volumes:
   postgres_data:
+
+
+
 
 
 

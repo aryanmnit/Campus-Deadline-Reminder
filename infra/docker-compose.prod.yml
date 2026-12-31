@@ -13,22 +13,34 @@ name: campus-deadline-reminder
 
 services:
   postgres:
-    # Tuned for VM.Standard.A1.Flex with 2 OCPU and 12 GB, shared with the app.
-    # shared_buffers at 1 GB leaves plenty for the API, worker and page cache;
-    # effective_cache_size tells the planner what the OS is likely holding.
-    # max_connections is generous: the API and worker each keep a small pool.
+    # Tuned for an Azure B2ts_v2: 1 GiB of RAM shared by postgres, the API, one
+    # worker, nginx and Caddy, with a 2 GB swap file behind it.
+    #
+    # shared_buffers=128MB    12.5% of RAM. The usual 25% guidance assumes the
+    #                         database owns the box; here four other containers
+    #                         want memory and the working set is tiny.
+    # effective_cache_size=256MB  What the planner may assume the OS caches.
+    #                         Advisory only, costs nothing, and keeps the index
+    #                         scans the claim query depends on preferred.
+    # work_mem=4MB            Per sort per connection. 20 connections x a few
+    #                         sorts each stays well inside the budget; the
+    #                         largest query here reads 200 rows.
+    # maintenance_work_mem=32MB  Only VACUUM and index builds use it.
+    # max_connections=20      The API pool is 5+10 overflow and the worker the
+    #                         same, but neither ever saturates. 20 bounds the
+    #                         per-connection overhead, which is the real cost.
     command:
       - postgres
       - -c
-      - shared_buffers=1GB
+      - shared_buffers=128MB
       - -c
-      - effective_cache_size=3GB
+      - effective_cache_size=256MB
       - -c
-      - work_mem=16MB
+      - work_mem=4MB
       - -c
-      - maintenance_work_mem=256MB
+      - maintenance_work_mem=32MB
       - -c
-      - max_connections=50
+      - max_connections=20
       - -c
       - random_page_cost=1.1
       - -c
@@ -39,8 +51,15 @@ services:
       - log_min_duration_statement=1000
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ../backups:/backups
+      - ./backups:/backups
     restart: always
+    # Memory limits on every service, so one container cannot take the box down
+    # with it. The sum is deliberately under 1 GiB, leaving room for the kernel
+    # and sshd: an OOM-killed sshd is an unreachable VM.
+    deploy:
+      resources:
+        limits:
+          memory: 280M
 
   migrate:
     environment:
@@ -51,12 +70,11 @@ services:
     environment:
       ENVIRONMENT: production
     restart: always
-    # Leave headroom for postgres and the worker on a 2 OCPU box.
     deploy:
       resources:
         limits:
           cpus: "1.0"
-          memory: 1G
+          memory: 200M
 
   worker:
     environment:
@@ -71,10 +89,14 @@ services:
       resources:
         limits:
           cpus: "0.5"
-          memory: 512M
+          memory: 144M
 
   web:
     restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 64M
 
   # The only service holding public ports.
   caddy:
@@ -95,6 +117,10 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 64M
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80/"]
       interval: 30s
@@ -106,3 +132,5 @@ volumes:
   postgres_data:
   caddy_data:
   caddy_config:
+
+

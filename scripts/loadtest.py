@@ -255,9 +255,27 @@ def report(counts: Counts, elapsed: float, label: str) -> None:
 
 async def main_async(args: argparse.Namespace) -> int:
     settings = get_settings()
+
+    # The harness truncates every table before it seeds. Pointing it at a
+    # production database would delete every deadline, student and delivery
+    # record, so refuse outright rather than trusting the operator to notice
+    # which shell they are in.
+    if settings.is_production:
+        print(
+            "error: refusing to run against ENVIRONMENT=production. This harness "
+            "truncates every table. Point TEST_DATABASE_URL or DATABASE_URL at a "
+            "throwaway database and unset ENVIRONMENT.",
+            file=sys.stderr,
+        )
+        return 2
+
     database_url = settings.database_url
     if not database_url:
-        print("error: DATABASE_URL must be set.", file=sys.stderr)
+        print(
+            "error: no database connection string. Set POSTGRES_PASSWORD, or "
+            "DATABASE_URL for an external database.",
+            file=sys.stderr,
+        )
         return 2
 
     engine = create_engine(database_url)

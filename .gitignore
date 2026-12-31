@@ -1,6 +1,11 @@
-# Secrets
+# Secrets. The glob covers nested copies too: an infra/.env created as a
+# workaround for the Compose project-directory problem would otherwise be
+# committable, and it holds every secret the root one does.
 .env
+**/.env
 .env.local
+**/.env.local
+!.env.example
 
 # Python
 __pycache__/

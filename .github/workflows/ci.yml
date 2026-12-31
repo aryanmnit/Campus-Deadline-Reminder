@@ -156,10 +156,75 @@ jobs:
 
       - name: Validate the merged production compose configuration
         run: |
-          cp .env.example .env
-          SITE_DOMAIN=ci.example.test ACME_EMAIL=ci@example.test \
-            docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml config --quiet
+          uv run python -m scripts.generate_test_env > .env
+          docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml -f infra/docker-compose.prod.yml config --quiet
           echo "production compose configuration is valid"
+
+  compose-config:
+    name: Compose configuration resolves
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.14.0"
+
+      # Two deployment failures were invisible here because the stack job wrote
+      # .env from .env.example, where every value is empty: a required variable
+      # could not be told apart from a missing one. This job populates every
+      # declared variable, so an unresolved ${VAR} is a real defect.
+      - name: Generate a fully populated .env
+        run: uv run python -m scripts.generate_test_env > .env
+
+      - name: Development configuration resolves
+        run: |
+          docker compose \
+            --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml config --quiet
+          echo "development configuration resolves"
+
+      - name: Production configuration resolves
+        # Caught `required variable SITE_DOMAIN is missing a value`, which only
+        # appeared on a real deploy: Compose takes its project directory from
+        # the parent of the first -f file, so it looked for infra/.env.
+        run: |
+          docker compose \
+            --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml -f infra/docker-compose.prod.yml \
+            config --quiet
+          echo "production configuration resolves"
+
+      - name: No unresolved interpolation anywhere in the rendered output
+        run: |
+          rendered="$(docker compose \
+            --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml -f infra/docker-compose.prod.yml config)"
+          if printf '%s' "$rendered" | grep -n '\${'; then
+            echo "::error::the rendered configuration still contains \${...} interpolation"
+            exit 1
+          fi
+          # The database password must have reached the services.
+          printf '%s' "$rendered" | grep -q 'POSTGRES_PASSWORD: ci-placeholder-password'
+          echo "every interpolation resolved"
+
+      - name: The invocation without --project-directory still fails
+        # Guards the fix itself. The flags are load-bearing twice over: without
+        # them Compose looks for infra/.env when interpolating, and the build
+        # contexts (now "." relative to the project directory) resolve from the
+        # compose file's own directory instead. If a future Compose made either
+        # work unaided, the flags should be reconsidered deliberately rather
+        # than left in place by accident.
+        run: |
+          if docker compose -f infra/docker-compose.yml \
+               -f infra/docker-compose.prod.yml config --quiet 2>/dev/null; then
+            echo "::notice::Compose now resolves the root .env unaided."
+            echo "::notice::Revisit the flags in infra/deploy.sh and the Makefile."
+          else
+            echo "confirmed: --project-directory is still required"
+          fi
 
   stack:
     name: Docker stack builds and serves
@@ -167,32 +232,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.14.0"
+
       - name: Create a .env for the stack
+        # Every declared variable gets a value, so a required one cannot be
+        # mistaken for a missing one. DATABASE_URL is deliberately absent: it is
+        # assembled from POSTGRES_PASSWORD and the other components.
         run: |
-          cp .env.example .env
-          {
-            echo "DATABASE_URL=postgresql+psycopg://campus:campus@postgres:5432/campus"
-            echo "POSTGRES_USER=campus"
-            echo "POSTGRES_PASSWORD=campus"
-            echo "POSTGRES_DB=campus"
-            echo "JWT_SECRET=ci-only-jwt-secret-not-a-real-credential"
-            echo "UNSUBSCRIBE_SECRET=ci-only-unsubscribe-secret-not-real"
-            echo "MAILER_BACKEND=fake"
-            echo "COOKIE_SECURE=false"
-            # Stated rather than inherited: this job exercises the development
-            # configuration, and production would refuse the fake mailer.
-            echo "ENVIRONMENT=development"
-            echo "ADMIN_EMAIL=admin@campus.test"
-            echo "ADMIN_PASSWORD=admin-ci-password"
-          } >> .env
+          uv run python -m scripts.generate_test_env > .env
+          # Stated rather than inherited: this job exercises the development
+          # configuration, and production would refuse the fake mailer.
+          echo "ENVIRONMENT=development" >> .env
 
       - name: Build and start
-        run: docker compose -f infra/docker-compose.yml up -d --build
+        run: docker compose --project-directory "$PWD" --env-file "$PWD/.env" -f infra/docker-compose.yml up -d --build
 
       - name: Wait for the single origin to answer
         run: |
           set -uo pipefail
-          COMPOSE="docker compose -f infra/docker-compose.yml"
+          COMPOSE="docker compose --project-directory $PWD --env-file $PWD/.env -f infra/docker-compose.yml"
 
           # A crashed service is reported immediately with its own logs. Curling
           # a dead upstream sixty times takes two and a half minutes to say
@@ -243,8 +304,13 @@ jobs:
             http://localhost:8080/api/health | grep -i access-control || true)"
 
       - name: Seed the admin
-        run: docker compose -f infra/docker-compose.yml run --rm api python -m api.cli seed-admin
+        run: |
+          docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml run --rm api python -m api.cli seed-admin
 
       - name: Stop
         if: always()
-        run: docker compose -f infra/docker-compose.yml down -v
+        run: |
+          docker compose --project-directory "$PWD" --env-file "$PWD/.env" \
+            -f infra/docker-compose.yml down -v
+

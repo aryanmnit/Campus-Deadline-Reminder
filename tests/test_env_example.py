@@ -80,10 +80,50 @@ def test_every_setting_accepts_an_empty_string(field_name: str) -> None:
 
 
 def test_every_setting_appears_in_env_example() -> None:
-    """A variable the operator cannot discover may as well not be configurable."""
-    declared = declared_variables()
-    missing = [name.upper() for name in Settings.model_fields if name.upper() not in declared]
-    assert missing == [], f"not listed in .env.example: {missing}"
+    """A variable the operator cannot discover may as well not be configurable.
+
+    Presence anywhere in the file counts, including a comment: `DATABASE_URL` is
+    documented as an optional override but deliberately not declared, because
+    declaring it invites maintaining a password in two places.
+    """
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    missing = [name.upper() for name in Settings.model_fields if name.upper() not in text]
+    assert missing == [], f"not mentioned in .env.example: {missing}"
+
+
+def test_no_dotenv_file_is_tracked_by_git() -> None:
+    """A committed .env leaks every secret at once.
+
+    `.env` was already ignored, but a nested copy was not: an `infra/.env`
+    created to work around the Compose project-directory problem would have been
+    committable and holds exactly the same secrets.
+    """
+    import subprocess
+
+    result = subprocess.run(
+        ["git", "ls-files"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.skip("not a git checkout")
+
+    tracked = [
+        path
+        for path in result.stdout.splitlines()
+        if Path(path).name == ".env" or Path(path).name.startswith(".env.")
+    ]
+    allowed = {".env.example"}
+    offenders = [path for path in tracked if Path(path).name not in allowed]
+    assert offenders == [], f"these must never be committed: {offenders}"
+
+
+def test_gitignore_covers_nested_dotenv_files() -> None:
+    ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "**/.env" in ignored
+    assert "!.env.example" in ignored
 
 
 def test_every_value_in_env_example_is_empty() -> None:

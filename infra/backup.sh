@@ -13,9 +13,18 @@
 
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO_ROOT"
 
-COMPOSE=(docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml)
+# See deploy.sh: without --project-directory, Compose looks for infra/.env when
+# resolving ${VAR} interpolation and the required variables appear to be missing.
+COMPOSE=(
+    docker compose
+    --project-directory "$REPO_ROOT"
+    --env-file "$REPO_ROOT/.env"
+    -f "$REPO_ROOT/infra/docker-compose.yml"
+    -f "$REPO_ROOT/infra/docker-compose.prod.yml"
+)
 BACKUP_DIR="backups"
 RETAIN_DAYS=14
 
