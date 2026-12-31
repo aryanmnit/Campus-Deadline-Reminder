@@ -790,22 +790,6 @@ unsubscribe had left; and the backfill filtered deadlines by cohort but never
 re-checked the student's own eligibility, so an unverified address could acquire
 queued reminders.
 
-## Interview questions this project answers
-
-**How do you stop two workers sending the same reminder?** One `UPDATE ... WHERE id IN
-(SELECT ... FOR UPDATE SKIP LOCKED)` statement. `SKIP LOCKED` lets a second worker step
-over rows the first has locked rather than blocking on them, and because selection and
-update are one statement there is no window between reading and claiming.
-
-**Why can a reminder still be sent twice?** Because the provider call and the database
-commit cannot be made atomic. If the process dies after the send and before the commit,
-the lease lapses and another worker legitimately re-sends.
-
-**Why PostgreSQL as the queue, and when would you switch?** At this volume the queue is
-a table, and keeping it in the same transaction as the domain data means a deadline edit
-and its reminder cancellations commit together — which a broker cannot give you. Switch
-when throughput outgrows a single `UPDATE ... RETURNING` per poll, or when you need
-fan-out to independent consumers.
 
 **Which indexes did you add, and why?** See above.
 
