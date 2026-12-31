@@ -582,6 +582,34 @@ while nginx listens only on `0.0.0.0:80`. The server was fine; the probe was ask
 wrong address. Fixed by probing `http://127.0.0.1:80/`, with a `--start-period` for the
 second before nginx binds.
 
+### `error mounting ".../Caddyfile" to rootfs ...: not a directory`
+
+Or the same for any other bind-mounted file.
+
+Relative paths in the compose files resolve from the **project directory**, which
+`--project-directory` sets to the repository root — not from `infra/`, where the
+compose file lives. So `./Caddyfile` pointed at the repository root, where no such
+file exists.
+
+Two details make this harder to read than it should be:
+
+- **Docker creates a missing bind-mount source as an empty directory.** It then tries
+  to mount that directory over a file path inside the container, so the error
+  complains about directories instead of saying the file is not there. If you hit
+  this, delete the stray directory Docker created at the root — it will be there.
+- **`docker compose config` renders the configuration happily.** It resolves
+  interpolation, not the filesystem, so the CI job meant to catch configuration
+  problems could not see this one.
+
+Fixed by mounting `./infra/Caddyfile`, and by a test that resolves every relative
+bind-mount source, build context, dockerfile and `env_file` in both compose files from
+the repository root and asserts each exists and none starts with `..`. The same root
+cause had already broken the build once, via `context: ..`.
+
+The `backups/` directory is committed with a `.gitkeep` for the same reason: it is
+bind-mounted, and if Docker creates it first it is owned by root, after which the
+nightly dump fails with a permission error.
+
 ### Migrations fail with `Can't locate revision identified by '0002'`
 
 A per-service image tag went stale. `api`, `worker` and `migrate` build from the same

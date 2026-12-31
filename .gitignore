@@ -21,6 +21,11 @@ node_modules/
 web/dist/
 web/.vite/
 
+# Database dumps. The directory itself is committed (backups/.gitkeep) so that
+# Docker does not create it root-owned when it bind-mounts it.
+backups/*
+!backups/.gitkeep
+
 # Editors / OS
 .DS_Store
 Thumbs.db

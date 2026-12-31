@@ -210,6 +210,12 @@ jobs:
           printf '%s' "$rendered" | grep -q 'POSTGRES_PASSWORD: ci-placeholder-password'
           echo "every interpolation resolved"
 
+      - name: Every mounted path and build context exists on disk
+        # `config` resolves interpolation, not the filesystem, which is how a
+        # ./Caddyfile that does not exist at the project root reached production.
+        # Docker would have created it as an empty directory at start-up.
+        run: uv run pytest tests/test_compose_paths.py -q
+
       - name: The invocation without --project-directory still fails
         # Guards the fix itself. The flags are load-bearing twice over: without
         # them Compose looks for infra/.env when interpolating, and the build

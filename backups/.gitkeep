@@ -1,0 +1,8 @@
+# This directory is bind-mounted into the postgres container as /backups and is
+# written by infra/backup.sh.
+#
+# It is committed empty on purpose. If it does not exist when the stack starts,
+# Docker creates it as a root-owned directory, and the nightly backup then fails
+# with a permission error while running as the login user.
+#
+# Dumps themselves are gitignored.
